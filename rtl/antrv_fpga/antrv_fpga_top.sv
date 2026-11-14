@@ -46,8 +46,8 @@ module antrv_fpga_top (
 );
 
   antrv_top #(
-      .ROM_ADDR_WIDTH($clog2(256)),
-      .RAM_ADDR_WIDTH($clog2(256)),
+      .ROM_ADDR_WIDTH($clog2('h400 / 4)),
+      .RAM_ADDR_WIDTH($clog2('h400 / 4)),
       .GPIO_WIDTH    (8)
   ) inst_antrv_top (
       .clk_i(i_Clk),

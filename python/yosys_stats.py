@@ -1,6 +1,7 @@
 import argparse
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 # ANSI colors
@@ -9,69 +10,34 @@ BOLD = "\033[1m"
 
 CYAN = "\033[36m"
 GREEN = "\033[32m"
-BLUE = "\033[34m"
 MAGENTA = "\033[35m"
 
 
-def parse_statistics(log):
-    """Extract local statistics from the final Yosys statistics section."""
+def parse_module_statistics(section):
+    """Parse local cell and submodule statistics."""
 
-    marker_pos = log.rfind("Printing statistics.")
+    resources = Counter()
+    submodules = Counter()
 
-    if marker_pos == -1:
-        raise ValueError("Could not find Yosys 'Printing statistics.' section")
+    context = None
 
-    stats_log = log[marker_pos:]
+    for line in section.splitlines():
+        stripped = line.strip()
 
-    # Find the module name.
-    module_match = re.search(
-        r"^===\s+(?P<module>.+?)\s+===\s*$",
-        stats_log,
-        re.MULTILINE,
-    )
-
-    if not module_match:
-        raise ValueError("Could not find module name in statistics section")
-
-    module = module_match.group("module").strip()
-
-    hierarchy_match = re.search(
-        r"^===\s+design hierarchy\s+===\s*$",
-        stats_log,
-        re.MULTILINE,
-    )
-
-    if hierarchy_match:
-        local_stats = stats_log[module_match.end() : hierarchy_match.start()]
-    else:
-        # No design hierarchy section. Since we only care about
-        # local statistics, use everything after the module header.
-        local_stats = stats_log[module_match.end() :]
-
-    statistics = []
-
-    for line in local_stats.splitlines():
-        # Ignore formatting lines.
-        if not line.strip():
+        if not stripped:
             continue
 
-        if line.strip().startswith("+"):
+        # Identify statistics section.
+        match = re.match(
+            r"^\s*\d+\s+(cells|submodules)\s*$",
+            line,
+        )
+
+        if match:
+            context = match.group(1)
             continue
 
-        if line.strip() == "|":
-            continue
-
-        # Yosys aligns the count column independently from the
-        # hierarchy. The hierarchy is represented by the whitespace
-        # between the count and the name.
-        #
-        # Example:
-        #
-        #       4 cells
-        #       4   SB_RAM40_4K
-        #
-        # The first has one space between "4" and "cells".
-        # The second has three spaces between "4" and "SB_RAM40_4K".
+        # Parse entries.
         match = re.match(
             r"^\s*(?P<count>\d+)(?P<separator>\s+)(?P<name>\S.*)$",
             line,
@@ -80,93 +46,256 @@ def parse_statistics(log):
         if not match:
             continue
 
+        # Child entries have additional spacing.
+        if len(match.group("separator")) <= 1:
+            continue
+
         count = int(match.group("count"))
         name = match.group("name").strip()
 
-        separator = match.group("separator")
+        if context == "cells":
+            resources[name] += count
 
-        # One space means a top-level statistic.
-        # Additional spaces indicate a child entry.
-        #
-        # Yosys currently uses three spaces for child entries,
-        # but we preserve the actual distinction rather than
-        # depending on specific names.
-        indent = max(0, len(separator) - 1)
+        elif context == "submodules":
+            submodules[name] += count
 
-        statistics.append((indent, name, count))
+    return resources, submodules
+
+
+def parse_statistics(log):
+    """Parse all module statistics from the final Yosys statistics section."""
+
+    marker_pos = log.rfind("Printing statistics.")
+
+    if marker_pos == -1:
+        raise ValueError("Could not find Yosys 'Printing statistics.' section")
+
+    stats_log = log[marker_pos:]
+
+    # Find all module sections.
+    sections = list(
+        re.finditer(
+            r"^===\s+(?P<module>.+?)\s+===\s*$",
+            stats_log,
+            re.MULTILINE,
+        )
+    )
+
+    if not sections:
+        raise ValueError("Could not find module statistics")
+
+    modules = {}
+
+    for index, match in enumerate(sections):
+        module = match.group("module").strip()
+
+        # Ignore design hierarchy section.
+        if module == "design hierarchy":
+            continue
+
+        end = (
+            sections[index + 1].start() if index + 1 < len(sections) else len(stats_log)
+        )
+
+        section = stats_log[match.end() : end]
+
+        resources, submodules = parse_module_statistics(section)
+
+        modules[module] = {
+            "resources": resources,
+            "submodules": submodules,
+            "children": {},
+        }
+
+    if not modules:
+        raise ValueError("No module statistics found")
+
+    # First module is the top module.
+    top = next(iter(modules))
 
     return {
-        "module": module,
-        "statistics": statistics,
+        "top": top,
+        "modules": modules,
     }
 
 
-def format_summary(stats, color=True):
-    """Return the synthesis summary as a string."""
+def build_hierarchy(stats):
+    """Resolve child modules and identify primitive resources."""
 
-    module = stats["module"]
-    statistics = stats["statistics"]
+    modules = stats["modules"]
+    known_modules = set(modules)
 
-    width = 46
+    for module, data in modules.items():
+        for name, count in data["submodules"].items():
+            if name in known_modules:
+                data["children"][name] = count
+            else:
+                # Primitive cells are reported as submodules
+                # when hierarchy is preserved.
+                data["resources"][name] += count
 
-    if color:
-        reset = RESET
-        bold = BOLD
-        module_color = CYAN
-        name_color = BLUE
-        value_color = GREEN
-        border_color = MAGENTA
-    else:
-        reset = ""
-        bold = ""
-        module_color = ""
-        name_color = ""
-        value_color = ""
-        border_color = ""
+    return stats
 
-    border_top = "+" + "-" * width + "+"
-    border_middle = "+" + "-" * width + "+"
-    border_bottom = "+" + "-" * width + "+"
 
-    lines = []
+def get_module_label(module):
+    """Return a readable module/instance label."""
 
-    lines.append(f"{border_color}{border_top}{reset}")
+    if "$" not in module:
+        return module
 
-    title = "Synthesis Summary".center(width - 2)
+    module_type, instance_path = module.split("$", 1)
 
-    lines.append(f"{border_color}|{reset} {bold}{title}{reset} {border_color}|{reset}")
+    instance = instance_path.split(".")[-1]
 
-    lines.append(f"{border_color}{border_middle}{reset}")
+    return f"{module_type} [{instance}]"
 
-    lines.append(
-        f"{border_color}|{reset} "
-        f"{bold}{module_color}{'Module':<16}{reset}: "
-        f"{value_color}{module:<26}{reset} "
-        f"{border_color}|{reset}"
-    )
 
-    lines.append(f"{border_color}|{reset} {' ' * (width - 2)} {border_color}|{reset}")
+def get_resource_types(stats):
+    """Return all primitive resource types."""
 
-    for indent, name, count in statistics:
-        display_name = (" " * indent) + name
+    resources = set()
 
-        lines.append(
-            f"{border_color}|{reset} "
-            f"{name_color}{display_name:<16}{reset}: "
-            f"{value_color}{count:<26}{reset} "
-            f"{border_color}|{reset}"
+    for data in stats["modules"].values():
+        resources.update(data["resources"])
+
+    return sorted(resources)
+
+
+def format_table(headers, rows, color=True):
+    """Format a generic ASCII table."""
+
+    widths = [
+        max(
+            len(str(header)),
+            *(len(str(row[i])) for row in rows),
         )
+        for i, header in enumerate(headers)
+    ]
 
-    lines.append(f"{border_color}{border_bottom}{reset}")
+    border = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
+
+    lines = [border]
+
+    # Header
+    header_cells = []
+
+    for header, width in zip(headers, widths):
+        value = f"{header:<{width}}"
+
+        if color:
+            value = f"{BOLD}{CYAN}{value}{RESET}"
+
+        header_cells.append(value)
+
+    lines.append("| " + " | ".join(header_cells) + " |")
+    lines.append(border)
+
+    # Rows
+    for row in rows:
+        cells = []
+
+        is_total = row[1] == "TOTAL"
+
+        for index, (value, width) in enumerate(zip(row, widths)):
+            value = str(value)
+
+            if index == 0 or index >= 2:
+                value = f"{value:>{width}}"
+            else:
+                value = f"{value:<{width}}"
+
+            if color:
+                if is_total:
+                    value = f"{BOLD}{GREEN}{value}{RESET}"
+
+            cells.append(value)
+
+        lines.append("| " + " | ".join(cells) + " |")
+
+        if is_total:
+            lines.append(border)
 
     return "\n".join(lines)
 
 
+def format_hierarchy(stats, color=True):
+    """Format local resource usage as a hierarchy table with totals."""
+
+    modules = stats["modules"]
+    resource_types = get_resource_types(stats)
+
+    headers = [
+        "Level",
+        "Module",
+        *resource_types,
+    ]
+
+    rows = []
+    totals = Counter()
+
+    def add_module(module, level=0, path=None):
+
+        if path is None:
+            path = set()
+
+        if module in path:
+            raise ValueError(f"Circular hierarchy detected at '{module}'")
+
+        path = path | {module}
+
+        data = modules[module]
+        label = get_module_label(module)
+
+        local_resources = data["resources"]
+
+        rows.append(
+            [
+                level,
+                label,
+                *[local_resources.get(resource, 0) for resource in resource_types],
+            ]
+        )
+
+        # Accumulate local resources for each instance.
+        for resource, count in local_resources.items():
+            totals[resource] += count
+
+        # Visit child modules.
+        for child, count in data["children"].items():
+            for _ in range(count):
+                add_module(child, level + 1, path)
+
+    add_module(stats["top"])
+
+    # Final totals row.
+    rows.append(
+        [
+            "",
+            "TOTAL",
+            *[totals.get(resource, 0) for resource in resource_types],
+        ]
+    )
+
+    return format_table(headers, rows, color=color)
+
+
+def format_summary(stats, color=True):
+    """Return the complete synthesis report."""
+
+    title = "Hierarchical Local Resource Usage"
+
+    if color:
+        title = f"{BOLD}{MAGENTA}{title}{RESET}"
+
+    return title + "\n" + format_hierarchy(stats, color=color)
+
+
 def main():
+
     parser = argparse.ArgumentParser(
         description=(
-            "Parse a Yosys synthesis log and generate "
-            "a formatted synthesis statistics report."
+            "Parse Yosys synthesis logs and generate "
+            "hierarchical local resource statistics."
         )
     )
 
@@ -190,6 +319,7 @@ def main():
 
     try:
         log = args.input_log.read_text()
+
     except OSError as exc:
         print(
             f"error: could not read '{args.input_log}': {exc}",
@@ -203,6 +333,8 @@ def main():
 
     try:
         stats = parse_statistics(log)
+        stats = build_hierarchy(stats)
+
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -216,6 +348,7 @@ def main():
             parents=True,
             exist_ok=True,
         )
+
     except OSError as exc:
         print(
             f"error: could not create output directory "
@@ -230,6 +363,7 @@ def main():
 
     try:
         args.output_log.write_text(format_summary(stats, color=False) + "\n")
+
     except OSError as exc:
         print(
             f"error: could not write '{args.output_log}': {exc}",
@@ -238,7 +372,7 @@ def main():
         return 1
 
     # --------------------------------------------------------------
-    # Print colored report to terminal
+    # Print colored report
     # --------------------------------------------------------------
 
     print(format_summary(stats, color=True))

@@ -1,5 +1,5 @@
 
-RDL ?= gpio.rdl
+RDL ?= antrv.rdl
 BUILD ?= build
 
 CALLER_MAKEFILE := $(abspath $(lastword $(MAKEFILE_LIST)))

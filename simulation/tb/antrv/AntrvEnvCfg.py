@@ -13,7 +13,7 @@ class AntrvEnvCfg(avl.Object):
         self.rst_duration_ns = 160
 
         # ----------------------- Timeout time in ms ------------------------ #
-        self.timeout_ms = 50
+        self.timeout_ms = 80
 
         # ------------------ GPIO configuration parameters ------------------ #
         self.n_gpios = 8

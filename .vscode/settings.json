@@ -23,6 +23,9 @@
     "editor.defaultFormatter": "ms-vscode.cpptools"
   },
   "C_Cpp.default.includePath": [
-    "${workspaceFolder}/hal/build/c-header"
-  ]
+    "${workspaceFolder}/hal/build/c-header",
+    "${workspaceFolder}/code/tests/common",
+    "${workspaceFolder}/code/drivers"
+  ],
+  "C_Cpp.default.defines": ["TIME"]
 }

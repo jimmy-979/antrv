@@ -15,7 +15,12 @@
  ****************************************************************************
  */
 
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
 #include "dhry.h"
+#include "test.h"
 
 /* Global Variables: */
 
@@ -27,10 +32,6 @@ char            Ch_1_Glob,
                 Ch_2_Glob;
 int             Arr_1_Glob [50];
 int             Arr_2_Glob [50] [50];
-
-extern char     *malloc ();
-Enumeration     Func_1 ();
-  /* forward declaration necessary since Enumeration may not simply be int */
 
 #ifndef REG
         Boolean Reg = false;
@@ -45,14 +46,10 @@ Enumeration     Func_1 ();
 
 #ifdef TIMES
 struct tms      time_info;
-extern  int     times ();
-                /* see library function "times" */
 #define Too_Small_Time 120
                 /* Measurements should last at least about 2 seconds */
 #endif
 #ifdef TIME
-extern long     time();
-                /* see library function "time"  */
 #define Too_Small_Time 2
                 /* Measurements should last at least 2 seconds */
 #endif
@@ -66,7 +63,7 @@ float           Microseconds,
 /* end of variables for time measurement */
 
 
-main ()
+int main ()
 /*****/
 
   /* main program, corresponds to procedures        */
@@ -114,12 +111,9 @@ main ()
     printf ("Program compiled without 'register' attribute\n");
     printf ("\n");
   }
-  printf ("Please give the number of runs through the benchmark: ");
-  {
-    int n;
-    scanf ("%d", &n);
-    Number_Of_Runs = n;
-  }
+  printf("Running Dhrystone with %d iterations\n", DHRY_NUMBER_OF_RUNS);
+
+  Number_Of_Runs = DHRY_NUMBER_OF_RUNS;
   printf ("\n");
 
   printf ("Execution starts, %d runs through Dhrystone\n", Number_Of_Runs);
@@ -133,7 +127,7 @@ main ()
   Begin_Time = (long) time_info.tms_utime;
 #endif
 #ifdef TIME
-  Begin_Time = time ( (long *) 0);
+  Begin_Time = time(NULL);
 #endif
 
   for (Run_Index = 1; Run_Index <= Number_Of_Runs; ++Run_Index)
@@ -191,7 +185,7 @@ main ()
   End_Time = (long) time_info.tms_utime;
 #endif
 #ifdef TIME
-  End_Time = time ( (long *) 0);
+  End_Time = time(NULL);
 #endif
 
   printf ("Execution ends\n");
@@ -274,14 +268,15 @@ main ()
     printf ("\n");
   }
   
+  PASS();
+  return 0;
 }
 
 
-Proc_1 (Ptr_Val_Par)
 /******************/
 
-REG Rec_Pointer Ptr_Val_Par;
     /* executed once */
+void Proc_1 (Rec_Pointer Ptr_Val_Par)
 {
   REG Rec_Pointer Next_Record = Ptr_Val_Par->Ptr_Comp;  
                                         /* == Ptr_Glob_Next */
@@ -311,12 +306,10 @@ REG Rec_Pointer Ptr_Val_Par;
 } /* Proc_1 */
 
 
-Proc_2 (Int_Par_Ref)
 /******************/
     /* executed once */
     /* *Int_Par_Ref == 1, becomes 4 */
-
-One_Fifty   *Int_Par_Ref;
+void Proc_2 (One_Fifty *Int_Par_Ref)
 {
   One_Fifty  Int_Loc;  
   Enumeration   Enum_Loc;
@@ -334,13 +327,10 @@ One_Fifty   *Int_Par_Ref;
 } /* Proc_2 */
 
 
-Proc_3 (Ptr_Ref_Par)
 /******************/
     /* executed once */
     /* Ptr_Ref_Par becomes Ptr_Glob */
-
-Rec_Pointer *Ptr_Ref_Par;
-
+void Proc_3 (Rec_Pointer *Ptr_Ref_Par)
 {
   if (Ptr_Glob != Null)
     /* then, executed */
@@ -349,9 +339,9 @@ Rec_Pointer *Ptr_Ref_Par;
 } /* Proc_3 */
 
 
-Proc_4 () /* without parameters */
 /*******/
     /* executed once */
+void Proc_4 () /* without parameters */
 {
   Boolean Bool_Loc;
 
@@ -361,9 +351,9 @@ Proc_4 () /* without parameters */
 } /* Proc_4 */
 
 
-Proc_5 () /* without parameters */
 /*******/
     /* executed once */
+void Proc_5 () /* without parameters */
 {
   Ch_1_Glob = 'A';
   Bool_Glob = false;

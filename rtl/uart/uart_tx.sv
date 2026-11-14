@@ -6,14 +6,12 @@ module uart_tx #(
     input  logic       rst_n_i,
     input  logic       tx_valid_i,
     input  logic [7:0] tx_byte_i,
-    output logic       tx_ready_o,
     output logic       tx_active_o,
-    output logic       tx_done_o,
     output logic       tx_serial_o
 );
 
   localparam int ClocksPerBit = (CLOCK_FREQ + BAUD_RATE / 2) / BAUD_RATE;
-  localparam int CountWidth = $clog2(ClocksPerBit + 1);
+  localparam int CountWidth   = $clog2(ClocksPerBit + 1);
 
   typedef enum logic [1:0] {
     TX_IDLE,
@@ -28,7 +26,6 @@ module uart_tx #(
   logic      [           7:0] shift_reg;
   tx_state_t                  state;
 
-  assign tx_ready_o  = (state == TX_IDLE);
   assign tx_active_o = (state != TX_IDLE);
 
   // -------------------------- Transmit control --------------------------- //
@@ -39,10 +36,7 @@ module uart_tx #(
       bit_idx     <= 3'd0;
       shift_reg   <= 8'h00;
       tx_serial_o <= 1'b1;
-      tx_done_o   <= 1'b0;
     end else begin
-      tx_done_o <= 1'b0;
-
       case (state)
         TX_IDLE: begin
           tx_serial_o <= 1'b1;
@@ -86,7 +80,6 @@ module uart_tx #(
           if (clocks_left <= 1) begin
             clocks_left <= {CountWidth{1'b0}};
             state       <= TX_IDLE;
-            tx_done_o   <= 1'b1;
           end else begin
             clocks_left <= clocks_left - CountWidth'(1);
           end

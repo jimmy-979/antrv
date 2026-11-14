@@ -13,7 +13,7 @@ class AntrvMonitor(avl.Monitor):
         self.disassembler = RiscVDisassembler()
         self.cfg = None
         self.verbose = avl.Factory.get_variable(
-            f"{self.get_full_name()}.verbose", False
+            f"{self.get_full_name()}.cpu_verbose", False
         )
 
     async def run_phase(self):

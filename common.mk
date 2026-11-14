@@ -15,13 +15,18 @@ HAL_REG_BLOCK_FILES := ../hal/build/regblock/gpio_reg_file.sv \
 
 .PHONY: hal firmware cleanall
 
+CODE_LINKER_SCRIPT ?= link.ld
+CODE_BUILD_DIR ?= build
+CODE_FIRMWARE_TARGET ?= all
+
 hal: $(HAL_REG_BLOCK_FILES)
 
 firmware:
 	@for rdl in gpio.rdl uart.rdl; do \
 		$(MAKE) -C ../hal RDL=$$rdl BUILD=build c-header; \
 	done
-	@$(MAKE) -C ../code BUILD=build all
+	@$(MAKE) -C ../code BUILD="$(CODE_BUILD_DIR)" \
+		LINKER_SCRIPT="$(CODE_LINKER_SCRIPT)" $(CODE_FIRMWARE_TARGET)
 
 $(HAL_REG_BLOCK_FILES) &: ../hal/gpio.rdl ../hal/uart.rdl
 	@for rdl in gpio.rdl uart.rdl; do \

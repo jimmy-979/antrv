@@ -10,7 +10,7 @@ module antrv_top #(
     parameter int           ROM_ADDR_WIDTH   = $clog2(32'h100000 / 4),
     parameter int           RAM_ADDR_WIDTH   = $clog2(32'h80000 / 4),
     // Peripheral address map
-    parameter logic  [31:0] PERIPH_BASE_ADDR = 32'h80180000,
+    parameter logic  [31:0] PERIPH_BASE_ADDR = 32'h80200000,
     // Peripheral configuration
     parameter int           GPIO_WIDTH       = gpio_reg_file_pkg::GPIO_WIDTH,
     parameter int           BAUD_RATE        = 115200,
@@ -27,9 +27,6 @@ module antrv_top #(
     input  logic                  uart_rx_i,
     output logic                  uart_tx_o
 );
-
-  localparam logic [31:0] GpioBaseAddr = PERIPH_BASE_ADDR;
-  localparam logic [31:0] UartBaseAddr = GpioBaseAddr + gpio_reg_file_pkg::GPIO_REG_FILE_SIZE;
 
   // ------------------------------------------------------------
   // CPU / Memory signals
@@ -67,11 +64,7 @@ module antrv_top #(
       .PRESETn(rst_n_i)
   );
 
-  assign peripheral_selected =
-      (cpu_byte_addr >= GpioBaseAddr &&
-       cpu_byte_addr < GpioBaseAddr + gpio_reg_file_pkg::GPIO_REG_FILE_SIZE) ||
-      (cpu_byte_addr >= UartBaseAddr &&
-       cpu_byte_addr < UartBaseAddr + uart_reg_file_pkg::UART_REG_FILE_SIZE);
+  assign peripheral_selected = cpu_byte_addr[21];
 
   // ------------------------------------------------------------
   // RAM interface

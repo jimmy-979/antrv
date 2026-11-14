@@ -1,11 +1,13 @@
 
-CROSS_COMPILE ?= riscv-none-elf-
+CROSS_COMPILE ?= riscv32-unknown-elf-
 GCC ?= $(CROSS_COMPILE)gcc
 
 BUILD ?= build
 LINKER_SCRIPT ?= link.ld
+LINKER_CONFIG := $(BUILD)/.linker-script
 
 C_INCLUDE_DIR := ../hal/build/c-header
+TEST_COMMON_INCLUDE_DIR := tests/common
 DRIVERS_DIR := drivers
 RUNTIME_DIR := runtime
 
@@ -47,7 +49,8 @@ RUNTIME_INCLUDE_DIRS := $(sort $(dir $(RUNTIME_HEADERS)))
 RUNTIME_INCLUDE_FLAGS := $(addprefix -I,$(RUNTIME_INCLUDE_DIRS))
 
 # Common include flags
-INCLUDE_FLAGS := -I"$(C_INCLUDE_DIR)" $(DRIVER_INCLUDE_FLAGS) $(RUNTIME_INCLUDE_FLAGS)
+INCLUDE_FLAGS := -I"$(C_INCLUDE_DIR)" -I"$(TEST_COMMON_INCLUDE_DIR)" \
+                 $(DRIVER_INCLUDE_FLAGS) $(RUNTIME_INCLUDE_FLAGS)
 
 # Targets
 C_TARGETS := $(patsubst tests/%.c,$(BUILD)/%.elf,$(C_SOURCES)) \
@@ -61,16 +64,22 @@ CALLER_MAKEFILE := $(abspath $(lastword $(MAKEFILE_LIST)))
 CALLER_DIR := $(patsubst %/,%,$(dir $(CALLER_MAKEFILE)))
 include ../common.mk
 
-.PHONY: all clean
+.PHONY: all clean FORCE
 
 all: $(C_TARGETS) $(ASM_TARGETS)
+
+$(LINKER_CONFIG): FORCE
+	@mkdir -p "$(BUILD)"
+	@printf '%s\n' '$(abspath $(LINKER_SCRIPT))' > "$@.tmp"
+	@cmp -s "$@.tmp" "$@" || mv "$@.tmp" "$@"
+	@rm -f "$@.tmp"
 
 # All common C sources linked into every C test
 COMMON_C_SOURCES := $(DRIVER_SOURCES) $(RUNTIME_SOURCES)
 
 # C tests directly under tests/
 $(BUILD)/%.elf: tests/%.c $(C_HEADERS) $(DRIVER_HEADERS) $(RUNTIME_HEADERS) \
-                $(COMMON_C_SOURCES) $(STARTUP) $(LINKER_SCRIPT)
+                $(COMMON_C_SOURCES) $(STARTUP) $(LINKER_SCRIPT) $(LINKER_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(call INFO,Building C test: $<)
 	@{ $(GCC) $(CFLAGS) $(INCLUDE_FLAGS) \
@@ -87,7 +96,7 @@ define NESTED_C_TEST_RULE
 $(BUILD)/$(1).elf: $$(filter tests/$(1)/%.c,$$(NESTED_C_SOURCES)) \
                    $$(C_HEADERS) $$(DRIVER_HEADERS) $$(RUNTIME_HEADERS) \
                    $$(COMMON_C_SOURCES) $$(STARTUP) \
-                   $(call NESTED_LINKER_SCRIPT,$(1))
+                   $(call NESTED_LINKER_SCRIPT,$(1)) $$(LINKER_CONFIG)
 	@mkdir -p "$$(dir $$@)"
 	$$(call INFO,Building C test: $$@)
 	@{ $$(GCC) $$(CFLAGS) \
@@ -106,7 +115,7 @@ endef
 $(foreach test,$(C_NESTED_TEST_NAMES),$(eval $(call NESTED_C_TEST_RULE,$(test))))
 
 # Assembly tests
-$(BUILD)/%.elf: tests/%.S $(LINKER_SCRIPT)
+$(BUILD)/%.elf: tests/%.S $(LINKER_SCRIPT) $(LINKER_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(call INFO,Building ASM test: $<)
 	@{ $(GCC) $(ASFLAGS) -I "$(ASM_INCLUDE_DIR)" \

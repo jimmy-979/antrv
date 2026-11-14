@@ -10,7 +10,7 @@
  * Override UART_BASE_ADDR through your build configuration.
  */
 #ifndef UART_BASE_ADDR
-#define UART_BASE_ADDR 0x8018000C
+#define UART_BASE_ADDR 0x8020000C
 #endif
 
 void uart_putc(char c);

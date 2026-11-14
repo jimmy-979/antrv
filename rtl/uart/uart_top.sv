@@ -12,8 +12,6 @@ module uart_top #(
   uart_reg_file_pkg::uart_reg_file__in_t  hwif_in;
   uart_reg_file_pkg::uart_reg_file__out_t hwif_out;
 
-  logic                                   unused_tx_ready;
-  logic                                   unused_tx_done;
   logic                                   tx_valid_q;
 
   always_ff @(posedge clk_i or negedge rst_n_i) begin
@@ -43,9 +41,7 @@ module uart_top #(
       .rst_n_i    (rst_n_i),
       .tx_valid_i (tx_valid_q),
       .tx_byte_i  (hwif_out.tx_data.data.value),
-      .tx_ready_o (unused_tx_ready),
       .tx_active_o(hwif_in.status.tx_busy.next),
-      .tx_done_o  (unused_tx_done),
       .tx_serial_o(tx_o)
   );
 

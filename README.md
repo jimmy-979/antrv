@@ -99,13 +99,18 @@ Run the commands below from the repository root.
 ### Tools
 
 - GNU Make and Python 3.
-- A RISC-V bare-metal GCC toolchain exposing `riscv-none-elf-gcc`.
+- A RISC-V bare-metal GCC toolchain exposing `riscv32-unknown-elf-gcc`.
 - **Synthesis:** Yosys with the `read_slang` frontend, `nextpnr-ice40` with support for the Makefile's `--sdc`/`--sdf` options, and IceStorm's `icepack`.
 - **Simulation:** Verilator, a C++ compiler, cocotb, AVL (`avl-core`), Capstone, pyelftools, and colorama.
 - **Register generation:** PeakRDL and its regblock exporter.
 - **Architectural tests:** `sail_riscv_sim` and the additional toolchain described in the [riscv-arch-test setup guide](simulation/riscv-arch-test/README.md).
 
 The current simulation environment uses cocotb 2.x APIs.
+
+```bash
+./configure --prefix=/opt/riscv --with-arch=rv32gc --with-abi=ilp32d
+sudo make -j"$(nproc)" CFLAGS_FOR_TARGET_EXTRA="-DMALLOC_ALIGNMENT=16 -DHAVE_MMAP=0"
+```
 
 ```bash
 python3 -m venv .venv
@@ -184,10 +189,12 @@ The HTML report is written to `simulation/build/regression.html`. Open FST wavef
 
 ```bash
 cd synthesis
-make all ELF=../code/build/gpio_test.elf
+make all ELF=../code/build/gpio_asm_test.elf
 ```
 
-This generates the register blocks, compiles the selected firmware, creates memory initialization files, runs synthesis and place-and-route, and packs the bitstream.
+This builds only the selected firmware ELF with `code/fpga_link.ld`, creates its memory initialization files, runs synthesis and place-and-route, and packs the bitstream. Choose an ELF whose code and data fit the FPGA's 1 KiB ROM and RAM.
+
+Switching the linker script updates the code build configuration and forces the selected ELF to be relinked.
 
 The resulting bitstream is `synthesis/build/bitstream/antrv_fpga_top.bin`. Board programming is separate from the build targets.
 
