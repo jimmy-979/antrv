@@ -1,136 +1,247 @@
+# ============================================================
+# RISC-V Embedded Software Makefile
+# ============================================================
+
+# ---------------------------- Toolchain ------------------------------- #
 
 CROSS_COMPILE ?= riscv32-unknown-elf-
-GCC ?= $(CROSS_COMPILE)gcc
 
-BUILD ?= build
+CC      := $(CROSS_COMPILE)gcc
+OBJCOPY := $(CROSS_COMPILE)objcopy
+OBJDUMP := $(CROSS_COMPILE)objdump
+SIZE    := $(CROSS_COMPILE)size
+
+# ---------------------------- Configuration --------------------------- #
+
+BUILD         ?= build
 LINKER_SCRIPT ?= link.ld
-LINKER_CONFIG := $(BUILD)/.linker-script
 
-C_INCLUDE_DIR := ../hal/build/c-header
-TEST_COMMON_INCLUDE_DIR := tests/common
-DRIVERS_DIR := drivers
-RUNTIME_DIR := runtime
+ARCH ?= rv32i
+ABI  ?= ilp32
 
-ASM_INCLUDE_DIR :=
-STARTUP := startup.S
-
-# Compiler flags
-CFLAGS := -march=rv32i -mabi=ilp32
-DHRY_CFLAGS := -O3 -DTIME
-ASFLAGS := $(CFLAGS)
-
-# Linker flags and libraries
-LDFLAGS := -nostartfiles
-LDLIBS := -lc -lm -lgcc
-
-# Test sources
-C_SOURCES := $(wildcard tests/*.c)
-NESTED_C_SOURCES := $(shell find tests -mindepth 2 -type f -name '*.c' -print)
-C_HEADERS := $(shell find tests -type f -name '*.h' -print)
-
-C_TEST_DIRS := $(sort $(dir $(NESTED_C_SOURCES)))
-C_NESTED_TEST_NAMES := $(patsubst tests/%/,%,$(C_TEST_DIRS))
-
-# A multi-file test may provide a linker script sized for its workload.
-NESTED_LINKER_SCRIPT = $(or $(wildcard tests/$(1)/link.ld),$(LINKER_SCRIPT))
-
-ASM_SOURCES := $(wildcard tests/*.S)
-
-# Driver sources and include directories
-DRIVER_SOURCES := $(shell find $(DRIVERS_DIR) -type f -name '*.c' -print)
-DRIVER_HEADERS := $(shell find $(DRIVERS_DIR) -type f -name '*.h' -print)
-DRIVER_INCLUDE_DIRS := $(sort $(dir $(DRIVER_HEADERS)))
-DRIVER_INCLUDE_FLAGS := $(addprefix -I,$(DRIVER_INCLUDE_DIRS))
-
-# Runtime sources (e.g. syscalls.c)
-RUNTIME_SOURCES := $(shell find $(RUNTIME_DIR) -type f -name '*.c' -print)
-RUNTIME_HEADERS := $(shell find $(RUNTIME_DIR) -type f -name '*.h' -print)
-RUNTIME_INCLUDE_DIRS := $(sort $(dir $(RUNTIME_HEADERS)))
-RUNTIME_INCLUDE_FLAGS := $(addprefix -I,$(RUNTIME_INCLUDE_DIRS))
-
-# Common include flags
-INCLUDE_FLAGS := -I"$(C_INCLUDE_DIR)" -I"$(TEST_COMMON_INCLUDE_DIR)" \
-                 $(DRIVER_INCLUDE_FLAGS) $(RUNTIME_INCLUDE_FLAGS)
-
-# Targets
-C_TARGETS := $(patsubst tests/%.c,$(BUILD)/%.elf,$(C_SOURCES)) \
-             $(patsubst %,$(BUILD)/%.elf,$(C_NESTED_TEST_NAMES))
-
-ASM_TARGETS := $(patsubst tests/%.S,$(BUILD)/%.elf,$(ASM_SOURCES))
-
-.DEFAULT_GOAL := all
+# ---------------------------- Common Makefile -------------------------- #
 
 CALLER_MAKEFILE := $(abspath $(lastword $(MAKEFILE_LIST)))
 CALLER_DIR := $(patsubst %/,%,$(dir $(CALLER_MAKEFILE)))
 include ../common.mk
 
-.PHONY: all clean FORCE
+# ---------------------------- Directories ----------------------------- #
 
-all: $(C_TARGETS) $(ASM_TARGETS)
+DRIVER_DIR     := drivers
+TEST_DIR       := tests
+COMMON_DIR     := tests/common
+HAL_INCLUDE_DIR ?= ../hal/build/c-header
 
-$(LINKER_CONFIG): FORCE
-	@mkdir -p "$(BUILD)"
-	@printf '%s\n' '$(abspath $(LINKER_SCRIPT))' > "$@.tmp"
-	@cmp -s "$@.tmp" "$@" || mv "$@.tmp" "$@"
-	@rm -f "$@.tmp"
+# ---------------------------- Compiler flags -------------------------- #
 
-# All common C sources linked into every C test
-COMMON_C_SOURCES := $(DRIVER_SOURCES) $(RUNTIME_SOURCES)
+ARCH_FLAGS := -march=$(ARCH) -mabi=$(ABI) -mcmodel=medany
 
-# C tests directly under tests/
-$(BUILD)/%.elf: tests/%.c $(C_HEADERS) $(DRIVER_HEADERS) $(RUNTIME_HEADERS) \
-                $(COMMON_C_SOURCES) $(STARTUP) $(LINKER_SCRIPT) $(LINKER_CONFIG)
-	@mkdir -p "$(dir $@)"
-	$(call INFO,Building C test: $<)
-	@{ $(GCC) $(CFLAGS) $(INCLUDE_FLAGS) \
-		-T "$(LINKER_SCRIPT)" \
-		"$<" $(COMMON_C_SOURCES) "$(STARTUP)" \
-		$(LDFLAGS) $(LDLIBS) -o "$@" ; } \
-		> "$(BUILD)/$*.log" 2>&1 \
-		|| { cat "$(BUILD)/$*.log"; \
-		     $(call ERROR,Failed to build C test: $<); exit 1; }
-	$(call INFO,Successfully built: $@)
+CFLAGS ?= -O2 -g
+CFLAGS += $(ARCH_FLAGS)
+CFLAGS += -ffunction-sections -fdata-sections
+CFLAGS += -Wall -Wextra
 
-# Nested multi-file C tests
-define NESTED_C_TEST_RULE
-$(BUILD)/$(1).elf: $$(filter tests/$(1)/%.c,$$(NESTED_C_SOURCES)) \
-                   $$(C_HEADERS) $$(DRIVER_HEADERS) $$(RUNTIME_HEADERS) \
-                   $$(COMMON_C_SOURCES) $$(STARTUP) \
-                   $(call NESTED_LINKER_SCRIPT,$(1)) $$(LINKER_CONFIG)
-	@mkdir -p "$$(dir $$@)"
-	$$(call INFO,Building C test: $$@)
-	@{ $$(GCC) $$(CFLAGS) \
-		$$(if $$(filter dhry,$(1)),$$(DHRY_CFLAGS)) \
-		$$(INCLUDE_FLAGS) -I "tests/$(1)" \
-		-T "$(call NESTED_LINKER_SCRIPT,$(1))" \
-		$$(filter tests/$(1)/%.c,$$(NESTED_C_SOURCES)) \
-		$$(COMMON_C_SOURCES) "$$(STARTUP)" \
-		$$(LDFLAGS) $$(LDLIBS) -o "$$@" ; } \
-		> "$$(BUILD)/$(1).log" 2>&1 \
-		|| { cat "$$(BUILD)/$(1).log"; \
-		     $$(call ERROR,Failed to build C test: $$@); exit 1; }
-	$$(call INFO,Successfully built: $$@)
-endef
+CPPFLAGS += -I$(DRIVER_DIR)
+CPPFLAGS += -I$(COMMON_DIR)
+CPPFLAGS += -I$(HAL_INCLUDE_DIR)
 
-$(foreach test,$(C_NESTED_TEST_NAMES),$(eval $(call NESTED_C_TEST_RULE,$(test))))
+ASFLAGS += $(ARCH_FLAGS)
 
-# Assembly tests
-$(BUILD)/%.elf: tests/%.S $(LINKER_SCRIPT) $(LINKER_CONFIG)
-	@mkdir -p "$(dir $@)"
-	$(call INFO,Building ASM test: $<)
-	@{ $(GCC) $(ASFLAGS) -I "$(ASM_INCLUDE_DIR)" \
-		-T "$(LINKER_SCRIPT)" "$<" \
-		$(LDFLAGS) $(LDLIBS) -o "$@" ; } \
-		> "$(BUILD)/$*.log" 2>&1 \
-		|| { cat "$(BUILD)/$*.log"; \
-		     $(call ERROR,Failed to build ASM test: $<); exit 1; }
-	$(call INFO,Successfully built: $@)
+# ---------------------------- Linker flags ----------------------------- #
 
+LDFLAGS += $(ARCH_FLAGS)
+LDFLAGS += -nostartfiles
+LDFLAGS += -T$(LINKER_SCRIPT)
+LDFLAGS += -Wl,--gc-sections
+LDFLAGS += -Wl,--build-id=none
+
+LDLIBS += -lc -lm -lgcc
+
+# ---------------------------- Test flags ------------------------------- #
+
+DHRY_CFLAGS ?= -O3 -DTIME
+
+# ============================================================
+# Source discovery
+# ============================================================
+
+# Automatically discover top-level C and assembly tests.
+TEST_C_SRCS := $(wildcard $(TEST_DIR)/*.c)
+TEST_S_SRCS := $(wildcard $(TEST_DIR)/*.S)
+
+# Dhrystone consists of multiple C source files.
+DHRY_SRCS := $(wildcard $(TEST_DIR)/dhry/*.c)
+
+# Common source files linked into every executable.
+COMMON_SRCS := \
+	startup.S \
+	syscalls.c \
+	$(wildcard $(DRIVER_DIR)/*.c)
+
+# ============================================================
+# Object files
+# ============================================================
+
+COMMON_OBJS := \
+	$(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(COMMON_SRCS))) \
+	$(patsubst %.S,$(BUILD)/%.o,$(filter %.S,$(COMMON_SRCS)))
+
+DHRY_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(DHRY_SRCS))
+
+# ============================================================
+# Executable discovery
+# ============================================================
+
+# One ELF for each top-level test source.
+TEST_ELFS := \
+	$(patsubst $(TEST_DIR)/%.c,$(BUILD)/%.elf,$(TEST_C_SRCS)) \
+	$(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
+ASM_TEST_ELFS := $(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
+
+# One ELF for all Dhrystone source files.
+DHRY_ELF := $(BUILD)/dhry.elf
+
+ELFS := $(TEST_ELFS) $(DHRY_ELF)
+
+# All individual test names, including Dhrystone.
+TEST_NAMES := $(basename $(notdir $(TEST_ELFS))) dhry
+
+# ============================================================
+# Default target
+# ============================================================
+
+.DEFAULT_GOAL := all
+
+.PHONY: all
+all: $(ELFS)
+	$(call INFO,Build completed)
+	@$(SIZE) $(ELFS)
+
+# ============================================================
+# Compilation rules
+# ============================================================
+
+# C sources
+$(BUILD)/%.o: %.c $(HAL_OUTPUTS)
+	$(call INFO,Compiling $<)
+	@mkdir -p $(dir $@)
+	@$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+# Assembly sources
+$(BUILD)/%.o: %.S
+	$(call INFO,Assembling $<)
+	@mkdir -p $(dir $@)
+	@$(CC) $(CPPFLAGS) $(ASFLAGS) -MMD -MP -c $< -o $@
+
+# Dhrystone sources
+$(BUILD)/$(TEST_DIR)/dhry/%.o: $(TEST_DIR)/dhry/%.c
+	$(call INFO,Compiling Dhrystone source $<)
+	@mkdir -p $(dir $@)
+	@$(CC) $(CPPFLAGS) $(ARCH_FLAGS) $(DHRY_CFLAGS) \
+		-ffunction-sections -fdata-sections \
+		-MMD -MP -c $< -o $@
+
+# ============================================================
+# Linking rules
+# ============================================================
+
+# Generic test executable.
+# Example: build/uart_test.elf
+#          build/gpio_c_test.elf
+$(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o $(COMMON_OBJS)
+	$(call INFO,Linking $@)
+	@mkdir -p $(dir $@)
+	@$(CC) $(LDFLAGS) \
+		-Wl,-Map,$(@:.elf=.map) \
+		-o $@ $^ $(LDLIBS)
+
+# Assembly tests define their own entry point and don't use the C startup.
+$(ASM_TEST_ELFS): $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o
+	$(call INFO,Linking assembly test $@)
+	@mkdir -p $(dir $@)
+	@$(CC) $(LDFLAGS) \
+		-Wl,-Map,$(@:.elf=.map) \
+		-o $@ $< $(LDLIBS)
+
+# Dhrystone executable
+$(DHRY_ELF): $(DHRY_OBJS) $(COMMON_OBJS)
+	$(call INFO,Linking Dhrystone)
+	@mkdir -p $(dir $@)
+	@$(CC) $(LDFLAGS) \
+		-Wl,-Map,$(@:.elf=.map) \
+		-o $@ $^ $(LDLIBS)
+
+# ============================================================
+# Individual test targets
+# ============================================================
+
+.PHONY: $(TEST_NAMES)
+
+$(TEST_NAMES): %: $(BUILD)/%.elf
+
+# ============================================================
+# HEX generation
+# ============================================================
+
+HEX_FILES := $(ELFS:.elf=.hex)
+
+.PHONY: hex
+hex: $(HEX_FILES)
+	$(call INFO,HEX generation completed)
+
+$(BUILD)/%.hex: $(BUILD)/%.elf
+	$(call INFO,Generating HEX $@)
+	$(OBJCOPY) -O verilog $< $@
+
+# ============================================================
+# Disassembly
+# ============================================================
+
+DIS_FILES := $(ELFS:.elf=.dis)
+
+.PHONY: disasm
+disasm: $(DIS_FILES)
+	$(call INFO,Disassembly generation completed)
+
+$(BUILD)/%.dis: $(BUILD)/%.elf
+	$(call INFO,Generating disassembly $@)
+	$(OBJDUMP) -d -S $< > $@
+
+# ============================================================
+# Clean
+# ============================================================
+
+.PHONY: clean
 clean:
-	$(call INFO,Cleaning build directory: $(BUILD))
-	@build=$$(realpath -m -- "$(BUILD)"); \
-	case "$$build" in \
-		"$(CURDIR)"/*) ;; \
-		*) printf '$(RED)[ERROR]$(RESET) Refusing to clean a build directory outside the code directory.\n' >&2; exit 1 ;; \
-	esac; \
-	rm -rf -- "$$build"
+	$(call INFO,Cleaning build directory)
+	@rm -rf $(BUILD)
+
+# ============================================================
+# Help
+# ============================================================
+
+.PHONY: help
+help:
+	$(call INFO,RISC-V Embedded Software Build)
+	@printf '\nTargets:\n'
+	@printf '  all       Build all tests\n'
+	@printf '  hex       Generate HEX files\n'
+	@printf '  disasm    Generate disassembly files\n'
+	@printf '  clean     Remove build directory\n'
+	@printf '  help      Show this message\n'
+	@printf '\nDiscovered tests:\n'
+	@$(foreach test,$(TEST_NAMES),printf '  $(test)\n';)
+	@printf '\nConfiguration:\n'
+	@printf '  CROSS_COMPILE=$(CROSS_COMPILE)\n'
+	@printf '  ARCH=$(ARCH)\n'
+	@printf '  ABI=$(ABI)\n'
+	@printf '  LINKER_SCRIPT=$(LINKER_SCRIPT)\n'
+	@printf '  BUILD=$(BUILD)\n'
+	@printf '  HAL_INCLUDE_DIR=$(HAL_INCLUDE_DIR)\n'
+
+# ============================================================
+# Dependency files
+# ============================================================
+
+DEPS := $(shell find $(BUILD) -name '*.d' 2>/dev/null)
+-include $(DEPS)

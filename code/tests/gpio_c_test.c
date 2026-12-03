@@ -11,7 +11,7 @@ typedef struct
 #define GPIO_BASE 0x80200000
 #define GPIO ((volatile gpio_regs_t *)GPIO_BASE)
 
-void main(void)
+int main(void)
 {
     GPIO->data_out = 0x00;
     GPIO->direction = 0xf0;
@@ -21,4 +21,6 @@ void main(void)
         uint32_t input = GPIO->data_in & 0x0f;
         GPIO->data_out = input << 4;
     }
+
+    return 0;
 }
