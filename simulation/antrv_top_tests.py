@@ -8,33 +8,30 @@ tests: dict[str, list[TestConfig]] = {
         {
             "directory": act4_elfs_dir,
             "pattern": "*.elf",
-            "variables": {"*.cpu_verbose": True},
+            "variables": {"*.cpu_verbose": True, "*.disable_cpu_scoreboard": False},
         },
         {
             "directory": firmware_elfs_dir,
             "pattern": "*malloc*.elf",
-            "variables": {"*.disable_cpu_scoreboard": True},
         },
     ],
     "test_gpio": [
         {
             "directory": firmware_elfs_dir,
             "pattern": "*gpio*.elf",
-            "variables": {"*.disable_cpu_scoreboard": True},
         }
     ],
     "test_uart": [
         {
             "directory": firmware_elfs_dir,
             "pattern": "*uart*.elf",
-            "variables": {"*.disable_cpu_scoreboard": True, "*.uart_verbose": True},
+            "variables": {"*.uart_verbose": True},
         }
     ],
     "test_hello_world": [
         {
             "directory": firmware_elfs_dir,
             "pattern": "*hello_world*.elf",
-            "variables": {"*.disable_cpu_scoreboard": True},
         }
     ],
 }

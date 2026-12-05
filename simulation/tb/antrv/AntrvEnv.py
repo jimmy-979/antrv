@@ -16,7 +16,7 @@ class AntrvEnv(avl.Env):
 
         # Get variables
         self.disable_cpu_scoreboard = avl.Factory.get_variable(
-            f"{self.get_full_name()}.disable_cpu_scoreboard", False
+            f"{self.get_full_name()}.disable_cpu_scoreboard", True
         )
         self.elf = avl.Factory.get_variable(f"{self.get_full_name()}.elf")
 
