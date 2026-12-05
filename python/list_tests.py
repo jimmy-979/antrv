@@ -3,7 +3,6 @@
 import argparse
 import fcntl
 import html
-import json
 import math
 import os
 import re
@@ -12,6 +11,7 @@ import sys
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
+from urllib.parse import quote as url_quote
 from xml.etree import ElementTree
 
 from cocotb.regression import Test, TestGenerator
@@ -127,74 +127,102 @@ def print_status(result_file: Path, test_name: str, cached: bool = False) -> str
 
 
 def write_report(
-    output: Path, tests: list[list[str]], build_root: Path, simulation_dir: Path
+    output: Path,
+    tests: list[list[str]],
+    build_root: Path,
+    simulation_dir: Path,
+    *,
+    warnings: list[str] | None = None,
 ) -> None:
     rows = []
-    durations = []
-    simulation_times = []
+    counts = {
+        status: 0 for status in ("PASS", "FAIL", "SKIP", "RUNNING", "NOT RUN", "ERROR")
+    }
     for target, name in tests:
         directory = build_root / target
         detail = ""
-        simulation_time = None
         try:
             status, duration = get_test_result(directory / "results.xml", name)
-            log_duration = get_log_duration(directory / "simulation.log", name)
-            if log_duration is not None:
-                duration = log_duration
-            simulation_time = get_log_simulation_time(
-                directory / "simulation.log", name
-            )
+            marker = directory / "status.txt"
+            if status != "RUNNING" and marker.exists():
+                recorded = marker.read_text().strip()
+                if recorded == "FAIL":
+                    status = "FAIL"
+                elif recorded == "RUNNING":
+                    status, detail = "ERROR", "Test stopped before reporting a result"
+                elif recorded not in ("PASS", "SKIP") or recorded != status:
+                    raise ValueError(
+                        f"Inconsistent test status {recorded!r} and result {status!r}"
+                    )
         except (OSError, ElementTree.ParseError, ValueError) as exc:
             status, duration, detail = "ERROR", None, str(exc)
             print(f"Error reading {name}: {exc}", file=sys.stderr)
-        duration_cell = f"{duration:.3f} s" if duration is not None else "-"
-        simulation_time_cell = (
-            f"{simulation_time:,.3f} ns" if simulation_time is not None else "-"
-        )
-        if duration is not None:
-            durations.append(duration)
-        if simulation_time is not None:
-            simulation_times.append(simulation_time)
+        counts[status] += 1
         log = directory / "simulation.log"
-        link = (
-            f'<a href="{html.escape(log.resolve().as_uri(), quote=True)}">Log</a>'
-            if log.is_file()
-            else ""
+        lock = directory / "running.lock"
+        result_file = directory / "results.xml"
+        reference = lock if lock.exists() else result_file
+        current_log = log.is_file() and (
+            not reference.exists()
+            or log.stat().st_mtime_ns >= reference.stat().st_mtime_ns
         )
+        if current_log:
+            relative = os.path.relpath(log.resolve(), output.parent.resolve())
+            link = f'<a href="{html.escape(url_quote(relative), quote=True)}">Log</a>'
+        else:
+            link = "-"
         rows.append(
-            f'<tr><td><input type="checkbox" class="test" '
-            f'value="{html.escape(target, quote=True)}" '
-            f'aria-label="{html.escape(target, quote=True)}"></td>'
-            f"<td>{html.escape(target)}</td>"
+            f"<tr><td>{html.escape(name)}</td>"
             f'<td class="{status.lower().replace(" ", "-")}" '
             f'title="{html.escape(detail, quote=True)}">{status}</td>'
-            f"<td>{duration_cell}</td>"
-            f"<td>{simulation_time_cell}</td>"
+            f"<td>{f'{duration:.3f} s' if duration is not None else '-'}</td>"
             f"<td>{link}</td></tr>"
         )
-    template = Path(__file__).with_name("regression_report.html").read_text()
-    command = shlex.join(
-        [
-            "make",
-            "-C",
-            str(simulation_dir.resolve()),
-            "-k",
-            "LOG_TEST_OUTPUT=1",
-            f"SIM_BUILD={build_root.resolve()}",
-        ]
+    summary = " | ".join(
+        f'<span class="{status.lower()}">{label}: {counts[status]}</span>'
+        for status, label in (
+            ("RUNNING", "Running"),
+            ("PASS", "Passed"),
+            ("FAIL", "Failed"),
+            ("SKIP", "Skipped"),
+        )
     )
-    page = template.replace("<!-- TEST_ROWS -->", "\n".join(rows))
-    total_time = f"{math.fsum(durations):.3f} s" if durations else "-"
-    page = page.replace("<!-- TOTAL_TIME -->", total_time)
-    total_simulation_time = (
-        format_simulation_time(math.fsum(simulation_times))
-        if simulation_times
-        else "-"
-    )
-    page = page.replace("<!-- TOTAL_SIM_TIME -->", total_simulation_time)
-    page = page.replace(
-        "/* COMMAND_BASE */", json.dumps(command).replace("<", "\\u003c")
-    )
+    notes = "".join(f"<p>{html.escape(message)}</p>" for message in (warnings or []))
+    if not rows:
+        notes += "<p>No tests match the selection.</p>"
+    page = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regression test status</title>
+<style>
+body {{ font: 16px system-ui, sans-serif; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; color: #17212b; background: #f5f7fa; }}
+table {{ width: 100%; border-collapse: collapse; background: white; }}
+th, td {{ text-align: left; padding: .7rem; border-bottom: 1px solid #dce2e8; overflow-wrap: anywhere; }}
+.pass {{ color: #137333; }} .fail, .error {{ color: #b3261e; }}
+.skip, .not-run {{ color: #875600; }} .running {{ color: #185abc; }}
+@media (prefers-color-scheme: dark) {{
+  body {{ color: #e6e9ef; background: #282c34; }} table {{ background: #21252b; }}
+  th, td {{ border-color: #3e4451; }} .pass {{ color: #98c379; }}
+  .fail, .error {{ color: #e06c75; }} .skip, .not-run {{ color: #e5c07b; }}
+  .running, a {{ color: #61afef; }}
+}}
+</style>
+</head>
+<body>
+<h1>Regression test status</h1>
+<p>{summary}</p>
+{notes}
+<table>
+<thead><tr><th>Test</th><th>Status</th><th>Time</th><th>Output</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table>
+</body>
+</html>
+"""
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)
     print(f"\033[32mGenerated HTML report: {output.resolve()}\033[0m")

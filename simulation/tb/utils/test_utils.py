@@ -1,10 +1,20 @@
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 
 import avl
 import cocotb
 from colorama import Fore, Style
+
+
+def configure_elf_test(dut: object, case: tuple[Path, Mapping[str, object]]) -> Path:
+    elf, variables = case
+    avl.Factory.set_variable("*.hdl", dut)
+    avl.Factory.set_variable("*.elf", elf)
+    for name, value in variables.items():
+        avl.Factory.set_variable(name, value)
+    return elf
 
 
 class ErrorCounter(logging.Handler):

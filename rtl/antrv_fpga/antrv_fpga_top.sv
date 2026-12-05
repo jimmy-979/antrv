@@ -45,18 +45,22 @@ module antrv_fpga_top (
     inout  logic io_PMOD_10
 );
 
+  logic [7:0] gpio_pins;
+
+  assign gpio_pins = {
+    o_LED_4, o_LED_3, o_LED_2, o_LED_1, i_Switch_4, i_Switch_3, i_Switch_2, i_Switch_1
+  };
+
   antrv_top #(
       .ROM_ADDR_WIDTH($clog2('h400 / 4)),
       .RAM_ADDR_WIDTH($clog2('h400 / 4)),
       .GPIO_WIDTH    (8)
   ) inst_antrv_top (
-      .clk_i(i_Clk),
-      .rst_n_i(1'b1),
-      .gpio_pins_io({
-        o_LED_4, o_LED_3, o_LED_2, o_LED_1, i_Switch_4, i_Switch_3, i_Switch_2, i_Switch_1
-      }),
-      .uart_rx_i(i_UART_RX),
-      .uart_tx_o(o_UART_TX)
+      .clk_i       (i_Clk),
+      .rst_n_i     (1'b1),
+      .gpio_pins_io(gpio_pins),
+      .uart_rx_i   (i_UART_RX),
+      .uart_tx_o   (o_UART_TX)
   );
 
 endmodule

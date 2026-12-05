@@ -1,4 +1,4 @@
-"""Display regression progress while preserving Make output and exit status."""
+"""Display progress for the isolated cocotb regression."""
 
 import argparse
 import os
@@ -18,7 +18,6 @@ def run(command: list[str], total: int) -> int:
     started = time.monotonic()
     running: set[str] = set()
     finished: dict[str, str] = {}
-    cached: set[str] = set()
     interactive = sys.stdout.isatty()
 
     def summary(compact: bool = False) -> str:
@@ -40,7 +39,8 @@ def run(command: list[str], total: int) -> int:
             f"[{bar}] Tests: {completed}/{total} completed | Running: {len(running)} | "
             f"Passed: {list(finished.values()).count('PASS')} | "
             f"Failed: {list(finished.values()).count('FAIL')} | "
-            f"Cached: {len(cached)} | Elapsed: {hours:02}:{minutes:02}:{seconds:02}"
+            f"Skipped: {list(finished.values()).count('SKIP')} | "
+            f"Elapsed: {hours:02}:{minutes:02}:{seconds:02}"
         )
 
     def styled(text: str) -> str:
@@ -51,7 +51,7 @@ def run(command: list[str], total: int) -> int:
             ("Passed", 32),
             ("Failed", 31),
             ("Running", 36),
-            ("Cached", 33),
+            ("Skipped", 33),
         ):
             text = re.sub(
                 rf"{label}: \d+",
@@ -87,11 +87,12 @@ def run(command: list[str], total: int) -> int:
         suffix = (
             f"  {green}{completed}/{total}{reset}"
             f"  {magenta}{percent}%{reset}"
+            f" {cyan}running:{reset} {len(running)}"
             f" {gray}elapsed:{reset} {orange}{elapsed_str}{reset}"
         )
 
         # Keep the progress bar within the terminal width.
-        bar_width = max(5, min(48, width - 55))
+        bar_width = max(5, min(48, width - 66))
 
         filled = min(bar_width, completed * bar_width // total) if total else bar_width
 
@@ -105,14 +106,15 @@ def run(command: list[str], total: int) -> int:
         plain = ANSI.sub("", line)
         match = re.match(r"^(RUN|PASS|FAIL|SKIP) (\S+)(.*)$", plain)
         if match:
-            status, name, suffix = match.groups()
+            status, name, _ = match.groups()
             if status == "RUN":
                 running.add(name)
             else:
                 running.discard(name)
                 finished[name] = status
-                if "(cached;" in suffix:
-                    cached.add(name)
+            if interactive:
+                color = {"RUN": 36, "PASS": 32, "FAIL": 31, "SKIP": 33}[status]
+                line = f"\033[{color}m{status}\033[0m{plain[len(status):]}"
         if interactive:
             print("\r\033[2K", end="")
         print(line, flush=True)
@@ -170,11 +172,18 @@ def run(command: list[str], total: int) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--make", default="make")
-    parser.add_argument("--makefile", required=True)
+    parser.add_argument("--build", required=True)
     args = parser.parse_args()
-    command = [args.make, "--no-print-directory", "-f", args.makefile]
+    command = [
+        sys.executable,
+        os.path.join(os.path.dirname(__file__), "run_cocotb_tests.py"),
+        "--make",
+        args.make,
+        "--build",
+        args.build,
+    ]
     discovery = subprocess.run(
-        command + ["-s", "list-tests"],
+        command + ["--list"],
         capture_output=True,
         text=True,
         close_fds=False,
@@ -183,12 +192,8 @@ def main() -> None:
     if discovery.returncode:
         sys.stderr.write(discovery.stdout + discovery.stderr)
         raise SystemExit(discovery.returncode)
-    names = [
-        ANSI.sub("", line)
-        for line in discovery.stdout.splitlines()
-        if ANSI.sub("", line).startswith("test-")
-    ]
-    raise SystemExit(run(command + ["all"], len(names)))
+    names = discovery.stdout.splitlines()
+    raise SystemExit(run(command + ["--quiet"], len(names)))
 
 
 if __name__ == "__main__":

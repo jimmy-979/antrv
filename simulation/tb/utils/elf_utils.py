@@ -1,8 +1,32 @@
+from collections.abc import Mapping
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import cocotb
 from colorama import Fore, Style
 from elftools.elf.elffile import ELFFile
+
+
+class TestConfig(TypedDict):
+    directory: str
+    pattern: str
+    variables: NotRequired[dict[str, object]]
+
+
+def elf_cases(configs: Mapping[str, list[TestConfig]], test_set: str) -> list[cocotb.Param]:
+    return [
+        cocotb.Param((elf, config.get("variables", {})), name=elf.stem)
+        for config in configs[test_set]
+        for elf in Path(config["directory"]).glob(config["pattern"])
+    ]
+
+
+def missing_elf_inputs(configs: Mapping[str, list[TestConfig]], test_set: str) -> list[str]:
+    return [
+        str(Path(config["directory"]) / config["pattern"])
+        for config in configs[test_set]
+        if not any(Path(config["directory"]).glob(config["pattern"]))
+    ]
 
 
 def find_memory(address, size, memories_table):

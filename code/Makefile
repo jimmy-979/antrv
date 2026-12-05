@@ -57,10 +57,6 @@ LDFLAGS += -Wl,--build-id=none
 
 LDLIBS += -lc -lm -lgcc
 
-# ---------------------------- Test flags ------------------------------- #
-
-DHRY_CFLAGS ?= -O3 -DTIME
-
 # ============================================================
 # Source discovery
 # ============================================================
@@ -68,9 +64,6 @@ DHRY_CFLAGS ?= -O3 -DTIME
 # Automatically discover top-level C and assembly tests.
 TEST_C_SRCS := $(wildcard $(TEST_DIR)/*.c)
 TEST_S_SRCS := $(wildcard $(TEST_DIR)/*.S)
-
-# Dhrystone consists of multiple C source files.
-DHRY_SRCS := $(wildcard $(TEST_DIR)/dhry/*.c)
 
 # Common source files linked into every executable.
 COMMON_SRCS := \
@@ -86,8 +79,6 @@ COMMON_OBJS := \
 	$(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(COMMON_SRCS))) \
 	$(patsubst %.S,$(BUILD)/%.o,$(filter %.S,$(COMMON_SRCS)))
 
-DHRY_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(DHRY_SRCS))
-
 # ============================================================
 # Executable discovery
 # ============================================================
@@ -98,13 +89,10 @@ TEST_ELFS := \
 	$(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
 ASM_TEST_ELFS := $(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
 
-# One ELF for all Dhrystone source files.
-DHRY_ELF := $(BUILD)/dhry.elf
+ELFS := $(TEST_ELFS)
 
-ELFS := $(TEST_ELFS) $(DHRY_ELF)
-
-# All individual test names, including Dhrystone.
-TEST_NAMES := $(basename $(notdir $(TEST_ELFS))) dhry
+# All individual test names.
+TEST_NAMES := $(basename $(notdir $(TEST_ELFS)))
 
 # ============================================================
 # Default target
@@ -133,14 +121,6 @@ $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
 	@$(CC) $(CPPFLAGS) $(ASFLAGS) -MMD -MP -c $< -o $@
 
-# Dhrystone sources
-$(BUILD)/$(TEST_DIR)/dhry/%.o: $(TEST_DIR)/dhry/%.c
-	$(call INFO,Compiling Dhrystone source $<)
-	@mkdir -p $(dir $@)
-	@$(CC) $(CPPFLAGS) $(ARCH_FLAGS) $(DHRY_CFLAGS) \
-		-ffunction-sections -fdata-sections \
-		-MMD -MP -c $< -o $@
-
 # ============================================================
 # Linking rules
 # ============================================================
@@ -162,14 +142,6 @@ $(ASM_TEST_ELFS): $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o
 	@$(CC) $(LDFLAGS) \
 		-Wl,-Map,$(@:.elf=.map) \
 		-o $@ $< $(LDLIBS)
-
-# Dhrystone executable
-$(DHRY_ELF): $(DHRY_OBJS) $(COMMON_OBJS)
-	$(call INFO,Linking Dhrystone)
-	@mkdir -p $(dir $@)
-	@$(CC) $(LDFLAGS) \
-		-Wl,-Map,$(@:.elf=.map) \
-		-o $@ $^ $(LDLIBS)
 
 # ============================================================
 # Individual test targets

@@ -27,5 +27,4 @@
     "${workspaceFolder}/code/tests/common",
     "${workspaceFolder}/code/drivers"
   ],
-  "C_Cpp.default.defines": ["TIME"]
 }

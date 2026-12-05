@@ -1,99 +1,114 @@
-# Usage: make -C simulation [-j N] [help | all | generate | regenerate | list-tests | status | test-<name> | status-<name> | sim | lint | hal | firmware | clean | cleanall]
-# Use -k to continue running other tests after a failure.
-# Regression output is saved in $(SIM_BUILD)/test-<name>/simulation.log.
-# The Verilator executable is compiled once in $(SIM_BUILD)/simulator and shared.
-# Completed results are reused; pass RERUN=1 to force fresh simulations.
-# Use 'make html' to create a selectable status report in $(SIM_BUILD)/regression.html.
-# 'all' and 'sim' display live completion counts and elapsed time.
-# Multiple test targets show summaries; single tests also stream their full logs.
-# Python support lives in tb/: antrv/ for DUT-specific AVL code,
-# components/ for shared AVL code, and utils/ for simulation helpers.
-PYTHON ?= python3
-VERILATOR ?= verilator
-COCOTB_TEST_MODULES ?= antrv_top_test
-WAVES ?= 1
-EXTRA_ARGS ?= -Wall --trace --trace-fst --trace-structs
-SIM_BUILD ?= build
+# The simulator we want to run our tests with.
+SIM := verilator
+
+# The top-level language of the design (verilog or vhdl).
+TOPLEVEL_LANG := verilog
 DESIGN ?= ../manifest/tb_antrv.toml
-PARSER ?= ../python/parse_design.py
-COMPILE_ARGS += $(abspath ../hal/build/regblock/verilator.vlt)
-export PYTHON COCOTB_TEST_MODULES WAVES EXTRA_ARGS SIM_BUILD DESIGN PARSER COMPILE_ARGS
-ifneq ($(word 2,$(filter test-%,$(MAKECMDGOALS))),)
-export LOG_TEST_OUTPUT ?= 1
+
+# List of Verilog source files.
+VERILOG_SOURCES := $(shell python3 ../python/parse_design.py $(DESIGN) --field sources --root ..)
+ifneq ($(.SHELLSTATUS),0)
+$(error Failed to parse design sources)
 endif
 
-TEST_FILE ?= $(COCOTB_TEST_MODULES).py
-GENERATED_MAKEFILE ?= build/regression.mk
+# The name of the toplevel module/entity in your design.
+COCOTB_TOPLEVEL := $(shell python3 ../python/parse_design.py $(DESIGN) --field top)
+ifneq ($(.SHELLSTATUS),0)
+$(error Failed to parse design top)
+endif
 
-.DEFAULT_GOAL := all
+# The Python modules which contain your testcases.
+TESTS := firmware_test test_gpio test_uart test_hello_world
+TEST ?= all
+
+ifeq ($(TEST),all)
+  SELECTED_TESTS := $(TESTS)
+else ifneq ($(filter $(TEST),$(TESTS)),)
+  SELECTED_TESTS := $(TEST)
+else
+  $(error Unknown TEST '$(TEST)'; choose all or one of: $(TESTS))
+endif
+
+empty :=
+space := $(empty) $(empty)
+comma := ,
+COCOTB_TEST_MODULES := $(subst $(space),$(comma),$(addprefix simulation.tests.,$(SELECTED_TESTS)))
+
+export PYTHONPATH := $(abspath ..):$(CURDIR)$(if $(PYTHONPATH),:$(PYTHONPATH))
+COMPILE_ARGS += $(abspath ../hal/build/regblock/verilator.vlt)
+
+# Set to 1 to enable waveform generation.
+WAVES ?= 0
+SIM_BUILD ?= build/waves-$(WAVES)
+ifeq ($(WAVES),1)
+  COMPILE_ARGS += --trace-fst --trace-structs
+  SIM_ARGS += --trace --trace-file "$(TRACE_FILE)"
+endif
+
+ifeq ($(RUN_CASE),1)
+# Includes cocotb's Makefiles which define the build and simulation flows for each supported simulator.
+# This must be included *after* all of the variables above are defined.
+include $(shell cocotb-config --makefiles)/Makefile.sim
+else
+.DEFAULT_GOAL := sim
+CALLER_DIR := $(CURDIR)
 include ../common.mk
 
-.PHONY: help all generate regenerate list-tests status html sim lint clean
+ifneq ($(filter sim regression html,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),sim)),)
+ifneq ($(strip $(COCOTB_TEST_FILTER)),)
+$(error COCOTB_TEST_FILTER is no longer supported; use an exact test case with make sim)
+endif
+endif
+
+# Make parses a parameterized test name as a command-line variable assignment.
+CASE_SELECTORS := $(foreach var,$(filter simulation.tests.%,$(.VARIABLES)),$(if $(filter command line,$(origin $(var))),$(var)))
+ifneq ($(CASE_SELECTORS),)
+ifneq ($(words $(CASE_SELECTORS)),1)
+$(error Specify only one test case)
+endif
+ifneq ($(filter-out sim,$(MAKECMDGOALS)),)
+$(error A test case can only be selected with make sim)
+endif
+export ANTRV_TEST_CASE := $(CASE_SELECTORS)=$($(CASE_SELECTORS))
+endif
+
+.PHONY: help sim regression html clean
+export COCOTB_TEST_MODULES
 
 help:
 	@printf '%s\n' \
 		'Simulation targets:' \
-		'  all              Run the complete regression (default).' \
-		'  generate         Generate the regression makefile if missing.' \
-		'  regenerate       Regenerate the regression makefile.' \
-		'  list-tests       List available regression tests.' \
-		'  test-<name>      Run one regression test.' \
-		'  status           Show status for all regression tests.' \
-		'  status-<name>    Show status for one regression test.' \
-		'  html             Generate the selectable regression report.' \
-		'  lint             Run Verilator lint.' \
-		'  hal              Rebuild HAL register block.' \
-		'  firmware         Build code/build firmware.' \
-		'  clean            Remove simulation build and result files.' \
-		'  cleanall         Also remove code/build and hal/build.' \
+		'  sim         Run selected tests with full output (default).' \
+		'  regression  Run selected tests with progress; use -j for parallel execution.' \
+		'  html        Generate a test-status report.' \
+		'  hal         Build HAL register files.' \
+		'  firmware    Build HAL and firmware.' \
+		'  clean       Remove the simulation build directory.' \
+		'  cleanall    Also remove HAL and firmware builds.' \
+		'  help        Show this message.' \
 		'' \
 		'Options:' \
-		'  RERUN=1          Rerun tests instead of reusing completed results.' \
-		'  SIM_BUILD=path   Set the simulation build directory.' \
-		'  DESIGN=path      Set the design TOML configuration.'
+		'  TEST=<name>       Select a test module (default: all).' \
+		'                    Available: $(TESTS)' \
+		'  WAVES=1           Enable waveform generation.' \
+		'  SIM_BUILD=<path>  Set the simulation build directory.' \
+		'  DESIGN=<path>     Set the design TOML configuration.' \
+		'' \
+		'Example: make sim simulation.tests.test_gpio.test_gpio/elf=gpio_c_test'
 
-generate: $(GENERATED_MAKEFILE) $(HAL_REG_BLOCK_FILES)
+firmware: hal
 
-# Regenerate when the generator, test module, or testbench support changes.
-$(GENERATED_MAKEFILE): ../python/list_tests.py $(TEST_FILE) $(wildcard tb/*.py tb/*/*.py)
-	@$(PYTHON) ../python/list_tests.py "$(TEST_FILE)" --output "$(GENERATED_MAKEFILE)"
+cleanall: clean
 
-regenerate:
-	@$(PYTHON) ../python/list_tests.py "$(TEST_FILE)" --output "$(GENERATED_MAKEFILE)"
+sim: firmware
+	+@python3 ../python/run_cocotb_tests.py --make "$(MAKE)" --build "$(SIM_BUILD)"
 
-all: generate
-	+@$(PYTHON) ../python/regression_progress.py --make "$(MAKE)" --makefile "$(GENERATED_MAKEFILE)"
+regression: firmware
+	+@python3 ../python/regression_progress.py --make "$(MAKE)" --build "$(SIM_BUILD)"
 
-list-tests: generate
-	+$(MAKE) -f "$(GENERATED_MAKEFILE)" list-tests
-
-html: generate
-	+@$(MAKE) --no-print-directory -f "$(GENERATED_MAKEFILE)" html
-
-status:
-	@test -f "$(GENERATED_MAKEFILE)" || { printf '\033[31m%s\033[0m\n' "No generated regression makefile. Run 'make generate' first." >&2; exit 1; }
-	+$(MAKE) -f "$(GENERATED_MAKEFILE)" status
-
-status-%:
-	@test -f "$(GENERATED_MAKEFILE)" || { printf '\033[31m%s\033[0m\n' "No generated regression makefile. Run 'make generate' first." >&2; exit 1; }
-	+$(MAKE) -f "$(GENERATED_MAKEFILE)" $@
-
-test-%: generate
-	+$(MAKE) -f "$(GENERATED_MAKEFILE)" $@
-
-sim: all
-
-lint: $(HAL_REG_BLOCK_FILES)
-	@$(VERILATOR) --lint-only -Wall \
-		$(COMPILE_ARGS) \
-		--top-module "$$($(PYTHON) "$(PARSER)" "$(DESIGN)" --field top)" \
-		$$($(PYTHON) "$(PARSER)" "$(DESIGN)" --field sources --root ..)
+html: firmware
+	@python3 ../python/run_cocotb_tests.py --make "$(MAKE)" --build "$(SIM_BUILD)" --html "$(SIM_BUILD)/report.html"
 
 clean:
-	@build=$$(realpath -m -- "$(SIM_BUILD)"); \
-	case "$$build" in \
-		"$(CURDIR)"/*) ;; \
-		*) printf '\033[31m%s\033[0m\n' "Refusing to clean a build directory outside the simulation directory." >&2; exit 1 ;; \
-	esac; \
-	rm -rf -- "$$build"
-	@rm -f -- "$(GENERATED_MAKEFILE)" results.xml dump.fst dump.vcd
+	@rm -rf build
+endif

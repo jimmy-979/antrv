@@ -2,21 +2,30 @@
 #ifndef UART_DRIVER_H
 #define UART_DRIVER_H
 
-#include <stdbool.h>
-#include <stdint.h>
+#define UART_BASE_ADDR 0x8020000C
 
 /*
- * UART driver configuration.
- * Override UART_BASE_ADDR through your build configuration.
+ * Transmit a single character.
+ *
+ * Blocks until the UART is ready to accept another character.
  */
-#ifndef UART_BASE_ADDR
-#define UART_BASE_ADDR 0x8020000C
-#endif
-
 void uart_putc(char c);
+
+/*
+ * Transmit a null-terminated string.
+ */
 void uart_puts(const char *str);
 
+/*
+ * Check whether a received character is available.
+ */
 bool uart_rx_available(void);
+
+/*
+ * Receive a single character.
+ *
+ * Blocks until a character is received.
+ */
 char uart_getc(void);
 
 #endif /* UART_DRIVER_H */
