@@ -88,6 +88,11 @@ TEST_ELFS := \
 	$(patsubst $(TEST_DIR)/%.c,$(BUILD)/%.elf,$(TEST_C_SRCS)) \
 	$(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
 ASM_TEST_ELFS := $(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
+TEST_OBJS := \
+	$(patsubst %.c,$(BUILD)/%.o,$(TEST_C_SRCS)) \
+	$(patsubst %.S,$(BUILD)/%.o,$(TEST_S_SRCS))
+
+.SECONDARY: $(TEST_OBJS)
 
 ELFS := $(TEST_ELFS)
 
@@ -102,8 +107,6 @@ TEST_NAMES := $(basename $(notdir $(TEST_ELFS)))
 
 .PHONY: all
 all: $(ELFS)
-	$(call INFO,Build completed)
-	@$(SIZE) $(ELFS)
 
 # ============================================================
 # Compilation rules
@@ -134,6 +137,8 @@ $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o $(COMMON_OBJS)
 	@$(CC) $(LDFLAGS) \
 		-Wl,-Map,$(@:.elf=.map) \
 		-o $@ $^ $(LDLIBS)
+	$(call INFO,Build completed: $@)
+	@$(SIZE) $@
 
 # Assembly tests define their own entry point and don't use the C startup.
 $(ASM_TEST_ELFS): $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o
@@ -142,6 +147,8 @@ $(ASM_TEST_ELFS): $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o
 	@$(CC) $(LDFLAGS) \
 		-Wl,-Map,$(@:.elf=.map) \
 		-o $@ $< $(LDLIBS)
+	$(call INFO,Build completed: $@)
+	@$(SIZE) $@
 
 # ============================================================
 # Individual test targets

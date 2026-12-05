@@ -62,16 +62,26 @@ def execute_case(
         ]
     )
     print(f"RUN {name}", flush=True)
-    if quiet:
-        with (case_dir / "simulation.log").open("w") as log:
+    with (case_dir / "simulation.log").open("wb") as log:
+        if quiet:
             result = subprocess.run(
                 command, stdout=log, stderr=subprocess.STDOUT, close_fds=False, check=False
             )
-    else:
-        result = subprocess.run(command, close_fds=False, check=False)
+            returncode = result.returncode
+        else:
+            with subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=False
+            ) as process:
+                assert process.stdout is not None
+                while chunk := process.stdout.read1(65536):
+                    log.write(chunk)
+                    log.flush()
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.flush()
+                returncode = process.wait()
 
-    if result.returncode:
-        detail = f" (exit code {result.returncode}"
+    if returncode:
+        detail = f" (exit code {returncode}"
         if quiet:
             detail += f"; log: {case_dir / 'simulation.log'}"
         print(f"FAIL {name}{detail})", flush=True)

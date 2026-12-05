@@ -26,7 +26,7 @@ $(HAL_OUTPUTS) &: $(RDLS)
 	done
 
 firmware:
-	@$(MAKE) -C ../code all
+	@$(MAKE) --no-print-directory --silent -C ../code all
 
 cleanall:
 	@$(MAKE) -C ../hal clean

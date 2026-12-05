@@ -59,7 +59,7 @@ make cleanall                                                  # Also remove HAL
 
 The HAL and firmware are built automatically. Set `WAVES=1` to generate waveforms.
 
-Open `simulation/build/waves-<WAVES>/report.html` to view the report; rerun `make html` to refresh it.
+Open `simulation/build/waves-<WAVES>/report.html` to view the report; rerun `make html` to refresh it. Both individual simulations and regressions save per-test logs.
 
 Available test selections:
 

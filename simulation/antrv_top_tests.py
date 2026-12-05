@@ -13,7 +13,7 @@ tests: dict[str, list[TestConfig]] = {
         {
             "directory": firmware_elfs_dir,
             "pattern": "*malloc*.elf",
-            "variables": {"*.disable_cpu_scoreboard": True, "*.cpu_verbose": True},
+            "variables": {"*.disable_cpu_scoreboard": True},
         },
     ],
     "test_gpio": [
