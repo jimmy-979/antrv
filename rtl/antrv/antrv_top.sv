@@ -70,7 +70,7 @@ module antrv_top #(
   // RAM interface
   // ------------------------------------------------------------
 
-  assign ram_addr = {2'b00, cpu_byte_addr[RAM_ADDR_WIDTH-1:2]};
+  assign ram_addr = cpu_byte_addr[RAM_ADDR_WIDTH+1:2];
 
   assign ram_we = cpu_we && !peripheral_selected;
 

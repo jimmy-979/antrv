@@ -5,15 +5,20 @@ from pathlib import Path
 from elftools.common.exceptions import ELFError
 from elftools.elf.elffile import ELFFile
 
-MEMORY_MAP = {
-    "rom": (0x80000000, 0x100000),
-    "ram": (0x80100000, 0x80000),
-}
+ROM_BASE = 0x80000000
+RAM_BASE = 0x80100000
+DEFAULT_ROM_SIZE = 0x100000
+DEFAULT_RAM_SIZE = 0x80000
 
 
-def memory_images(path: Path) -> dict[str, bytearray]:
-    """Load physical ELF segments into the same memory map as code/link.ld."""
-    images = {name: bytearray(size) for name, (_, size) in MEMORY_MAP.items()}
+def memory_images(
+    path: Path,
+    rom_size: int = DEFAULT_ROM_SIZE,
+    ram_size: int = DEFAULT_RAM_SIZE,
+) -> dict[str, bytearray]:
+    """Load ELF segments after validating them against the selected memory sizes."""
+    memory_map = {"rom": (ROM_BASE, rom_size), "ram": (RAM_BASE, ram_size)}
+    images = {name: bytearray(size) for name, (_, size) in memory_map.items()}
     load_segments = 0
 
     with path.open("rb") as stream:
@@ -25,7 +30,7 @@ def memory_images(path: Path) -> dict[str, bytearray]:
             or elf["e_type"] != "ET_EXEC"
         ):
             raise ValueError("Expected an executable RV32 little-endian ELF")
-        if elf["e_entry"] != MEMORY_MAP["rom"][0]:
+        if elf["e_entry"] != ROM_BASE:
             raise ValueError("ELF entry must match the CPU reset address 0x80000000")
 
         for segment in elf.iter_segments():
@@ -40,7 +45,7 @@ def memory_images(path: Path) -> dict[str, bytearray]:
             if memsz == 0:
                 continue
 
-            for name, (base, size) in MEMORY_MAP.items():
+            for name, (base, size) in memory_map.items():
                 if base <= address and address + memsz <= base + size:
                     data = segment.data()
                     if len(data) != filesz:
@@ -76,10 +81,12 @@ def main() -> None:
     parser.add_argument("elf", type=Path)
     parser.add_argument("--rom", type=Path, required=True)
     parser.add_argument("--ram", type=Path, required=True)
+    parser.add_argument("--rom-size", type=int, default=DEFAULT_ROM_SIZE)
+    parser.add_argument("--ram-size", type=int, default=DEFAULT_RAM_SIZE)
     args = parser.parse_args()
 
     try:
-        images = memory_images(args.elf)
+        images = memory_images(args.elf, args.rom_size, args.ram_size)
         write_hex(args.rom, images["rom"])
         write_hex(args.ram, images["ram"])
     except (OSError, ELFError, ValueError) as exc:

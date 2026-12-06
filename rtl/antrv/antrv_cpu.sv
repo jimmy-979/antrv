@@ -100,7 +100,7 @@ module antrv_cpu #(
   end
 
   // ---------------------- Instruction / Data buses ----------------------- //
-  assign imem_addr_o = {2'b00, pc[IMEM_ADDR_WIDTH-1:2]};
+  assign imem_addr_o = pc[IMEM_ADDR_WIDTH+1:2];
 
   assign dmem_req_o = state == ALU && (opcode == LOAD || opcode == STORE) &&
                       (alu_result_valid || memory_pending) && !dmem_rdata_valid;
@@ -169,9 +169,9 @@ module antrv_cpu #(
   logic branch_taken;
   always_comb begin
     case (funct3[2:1])
-      2'b00: branch_taken = latched_alu_zero ^ funct3[0];
-      2'b10: branch_taken = latched_signed_less ^ funct3[0];
-      2'b11: branch_taken = !latched_alu_carry_out ^ funct3[0];
+      2'b00:   branch_taken = latched_alu_zero ^ funct3[0];
+      2'b10:   branch_taken = latched_signed_less ^ funct3[0];
+      2'b11:   branch_taken = !latched_alu_carry_out ^ funct3[0];
       default: branch_taken = 1'b1;
     endcase
   end
@@ -292,8 +292,7 @@ module antrv_cpu #(
       alu_operation = antrv_pkg::ALU_ADD;
     end else begin
       case (opcode)
-        LOAD, AUIPC, STORE, LUI, JALR, JAL, SYSTEM:
-          alu_operation = antrv_pkg::ALU_ADD;
+        LOAD, AUIPC, STORE, LUI, JALR, JAL, SYSTEM: alu_operation = antrv_pkg::ALU_ADD;
         OP_IMM: begin
           case (funct3)
             3'b000: alu_operation = antrv_pkg::ALU_ADD;  // ADDI

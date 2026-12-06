@@ -6,6 +6,8 @@ SDC ?= ../constraints/Go_Board_Clock_Constraint.sdc
 PCF ?= ../constraints/Go_Board_Pin_Constraints.pcf
 
 BUILD ?= build
+FPGA_ROM_SIZE_BYTES ?= 1024
+FPGA_RAM_SIZE_BYTES ?= 1024
 
 YOSYS_SYNTH_FLAGS ?=
 # --------------------------------------------------------------------------- #
@@ -100,7 +102,8 @@ $(BIN): $(ASC)
 ifneq ($(strip $(ELF)),)
 $(ROM_INIT) $(RAM_INIT) &: $(ELF) ../python/elf_to_hex.py
 	@mkdir -p $(BUILD)/meminit
-	@python3 ../python/elf_to_hex.py $(ELF) --rom $(ROM_INIT) --ram $(RAM_INIT)
+	@python3 ../python/elf_to_hex.py $(ELF) --rom $(ROM_INIT) --ram $(RAM_INIT) \
+		--rom-size $(FPGA_ROM_SIZE_BYTES) --ram-size $(FPGA_RAM_SIZE_BYTES)
 endif
 # --------------------------------------------------------------------------- #
 

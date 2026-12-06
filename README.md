@@ -73,13 +73,14 @@ ELF test factory variables can be configured in [antrv_top_tests.py](simulation/
 ## Building an FPGA bitstream
 
 The FPGA build requires Yosys with the Slang frontend, nextpnr-ice40, and
-icepack. Change into the `synthesis` directory to build the FPGA bitstream:
+icepack. The FPGA has 1 KiB each of ROM and RAM. Build the small GPIO assembly
+test with the FPGA linker map, then create the initialized bitstream:
 
 ```bash
-make                                    # Synthesize, place and route, and create the bitstream.
-make ELF=../code/build/hello_world.elf  # Initialize ROM/RAM from this firmware ELF.
+make -C code BUILD=build/fpga LINKER_SCRIPT=fpga_link.ld gpio_asm_test
+make -C synthesis bits ELF=../code/build/fpga/gpio_asm_test.elf
 ```
 
-`ELF` is optional. When provided, its ROM and RAM images are generated under
-`synthesis/build/meminit` and passed to `antrv_top` through
-`ANTRV_ROM_INIT_FILE` and `ANTRV_RAM_INIT_FILE`.
+The ELF converter rejects loadable segments that exceed the configured FPGA
+memory sizes. ROM/RAM images are generated under `synthesis/build/meminit` and
+passed to `antrv_top` through `ANTRV_ROM_INIT_FILE` and `ANTRV_RAM_INIT_FILE`.
