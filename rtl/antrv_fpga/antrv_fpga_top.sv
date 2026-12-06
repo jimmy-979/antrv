@@ -45,7 +45,7 @@ module antrv_fpga_top (
     inout  logic io_PMOD_10
 );
 
-  logic [7:0] gpio_pins;
+  wire [7:0] gpio_pins;
 
   assign gpio_pins = {
     o_LED_4, o_LED_3, o_LED_2, o_LED_1, i_Switch_4, i_Switch_3, i_Switch_2, i_Switch_1

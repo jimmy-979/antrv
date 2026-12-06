@@ -69,3 +69,17 @@ Available test selections:
 - `test_hello_world`: hello-world firmware test
 
 ELF test factory variables can be configured in [antrv_top_tests.py](simulation/antrv_top_tests.py).
+
+## Building an FPGA bitstream
+
+The FPGA build requires Yosys with the Slang frontend, nextpnr-ice40, and
+icepack. Change into the `synthesis` directory to build the FPGA bitstream:
+
+```bash
+make                                    # Synthesize, place and route, and create the bitstream.
+make ELF=../code/build/hello_world.elf  # Initialize ROM/RAM from this firmware ELF.
+```
+
+`ELF` is optional. When provided, its ROM and RAM images are generated under
+`synthesis/build/meminit` and passed to `antrv_top` through
+`ANTRV_ROM_INIT_FILE` and `ANTRV_RAM_INIT_FILE`.
