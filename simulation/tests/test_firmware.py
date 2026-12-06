@@ -13,12 +13,12 @@ from tb.utils.test_utils import configure_elf_test, no_logged_errors, run_env
 
 from simulation.antrv_top_tests import tests
 
-MISSING_TEST_INPUTS = missing_elf_inputs(tests, "firmware_test")
+MISSING_TEST_INPUTS = missing_elf_inputs(tests, "test_firmware")
 
 
 @cocotb.test()
-@cocotb.parametrize(case=elf_cases(tests, "firmware_test"))
-async def test_elf(dut, case):
+@cocotb.parametrize(case=elf_cases(tests, "test_firmware"))
+async def test_firmware(dut, case):
     avl.Factory.set_variable("*.sail_ref.config", "act4_config/sail.json")
     elf = configure_elf_test(dut, case)
 

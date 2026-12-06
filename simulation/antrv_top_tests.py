@@ -4,7 +4,7 @@ act4_elfs_dir = "riscv-arch-test/work/antrv/elfs/rv32i/I"
 firmware_elfs_dir = "../code/build"
 
 tests: dict[str, list[TestConfig]] = {
-    "firmware_test": [
+    "test_firmware": [
         {
             "directory": act4_elfs_dir,
             "pattern": "*.elf",

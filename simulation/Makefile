@@ -18,7 +18,7 @@ $(error Failed to parse design top)
 endif
 
 # The Python modules which contain your testcases.
-TESTS := firmware_test test_gpio test_uart test_hello_world
+TESTS := test_firmware test_gpio test_uart test_hello_world
 TEST ?= all
 
 ifeq ($(TEST),all)

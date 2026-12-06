@@ -63,7 +63,7 @@ Open `simulation/build/waves-<WAVES>/report.html` to view the report; rerun `mak
 
 Available test selections:
 
-- `firmware_test`: RISC-V architecture and malloc firmware tests
+- `test_firmware`: RISC-V architecture and malloc firmware tests
 - `test_gpio`: GPIO firmware tests
 - `test_uart`: UART firmware tests
 - `test_hello_world`: hello-world firmware test
