@@ -7,7 +7,7 @@ PCF ?= ../constraints/Go_Board_Pin_Constraints.pcf
 
 BUILD ?= build
 
-YOSYS_SYNTH_FLAGS ?= -noflatten
+YOSYS_SYNTH_FLAGS ?=
 # --------------------------------------------------------------------------- #
 
 TOP := $(shell python3 ../python/parse_design.py $(DESIGN) --field top)
