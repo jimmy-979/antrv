@@ -33,6 +33,9 @@ class AntrvInterface(avl.Object):
         self.rf_waddr = self.hdl.inst_antrv.inst_cpu.inst_regfile.waddr_i
         self.regs = self.hdl.inst_antrv.inst_cpu.inst_regfile.mem
 
+        self.csr_we = self.hdl.inst_antrv.inst_cpu.csr_we
+        self.csr_write_data = self.hdl.inst_antrv.inst_cpu.csr_write_data
+
         self.state = self.hdl.inst_antrv.inst_cpu.state
 
         self.gpios = self.hdl.gpio_pins

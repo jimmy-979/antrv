@@ -10,6 +10,11 @@ ANTRV uses a 32-bit, multi-cycle CPU with a register file and a shared bit-seria
 
 Instructions are fetched from ROM, while loads and stores access data RAM or peripherals. An APB3 bridge and decoder connect the CPU to GPIO and UART modules.
 
+CSR support is currently limited to the six Zicsr instruction forms operating on
+`mepc`. Other CSR accesses halt the core (and report an error in simulation);
+machine-mode traps and interrupts are not implemented. This is not yet a full
+Zicsr or machine-mode implementation.
+
 ![ANTRV SoC architecture](docs/images/architecture.png)
 
 ## RISC-V toolchain
@@ -41,6 +46,13 @@ For the full regression or firmware tests, install `sail_riscv_sim`, initialize 
 git submodule update --init --recursive
 cd simulation/riscv-arch-test
 make CONFIG_FILES=../act4_config/test_config.yaml EXTENSIONS=I
+```
+
+For the partial `mepc` CSR implementation, include `Zicsr` in the extension
+list and use a test configuration that selects it:
+
+```bash
+make CONFIG_FILES=../act4_config/test_config.yaml EXTENSIONS=I,Zicsr
 ```
 
 Change into the `simulation` directory to run simulations:

@@ -35,6 +35,7 @@ class AntrvMonitor(avl.Monitor):
             instruction = dump["instruction"]
             register_writes = dump["register_writes"]
             memory_writes = dump["memory_writes"]
+            csr_writes = dump["csr_writes"]
 
             # Print disassembly
             assembly = self.disassembler.disassemble(instruction, pc)
@@ -49,7 +50,13 @@ class AntrvMonitor(avl.Monitor):
 
             # Send transaction
             tr = InstructionTransaction(
-                "tr", None, pc, instruction, register_writes, memory_writes
+                "tr",
+                None,
+                pc,
+                instruction,
+                register_writes,
+                memory_writes,
+                csr_writes,
             )
             self.item_export.write(tr)
 
@@ -107,6 +114,18 @@ class AntrvMonitor(avl.Monitor):
             else:
                 await RisingEdge(self.cfg.interface.clk)
 
+    async def monitor_csr_writes(self, writes: list[dict]) -> None:
+        while self.cfg.interface.get_curr_state() != "INSTR":
+            if int(self.cfg.interface.csr_we.value):
+                writes.append(
+                    {
+                        "name": "mepc",
+                        "address": 0x341,
+                        "value": int(self.cfg.interface.csr_write_data.value),
+                    }
+                )
+            await RisingEdge(self.cfg.interface.clk)
+
     async def monitor_instruction(self) -> dict:
         # Wait until the CPU leaves INSTR
         while self.cfg.interface.get_curr_state() == "INSTR":
@@ -114,18 +133,22 @@ class AntrvMonitor(avl.Monitor):
 
         register_writes = []
         memory_writes = []
+        csr_writes = []
 
         instruction = int(self.cfg.interface.instruction.value)
 
-        # Run both monitors concurrently
+        # Monitor writes concurrently.
         reg_task = cocotb.start_soon(self.monitor_register_writes(register_writes))
         mem_task = cocotb.start_soon(self.monitor_memory_writes(memory_writes))
+        csr_task = cocotb.start_soon(self.monitor_csr_writes(csr_writes))
 
         await reg_task
         await mem_task
+        await csr_task
 
         return {
             "instruction": instruction,
             "register_writes": register_writes,
             "memory_writes": memory_writes,
+            "csr_writes": csr_writes,
         }

@@ -1,13 +1,13 @@
 from tb.utils.elf_utils import TestConfig
 
-act4_elfs_dir = "riscv-arch-test/work/antrv/elfs/rv32i/I"
+act4_elfs_dir = "riscv-arch-test/work/antrv_rv32i_Zicsr/elfs/rv32i"
 firmware_elfs_dir = "../code/build"
 
 tests: dict[str, list[TestConfig]] = {
     "test_firmware": [
         {
             "directory": act4_elfs_dir,
-            "pattern": "*.elf",
+            "pattern": "**/*.elf",
             "variables": {"*.cpu_verbose": True, "*.disable_cpu_scoreboard": False},
         },
         {

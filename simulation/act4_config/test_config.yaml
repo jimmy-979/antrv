@@ -1,9 +1,9 @@
-name: antrv
+name: antrv_rv32i_Zicsr
 compiler_exe: riscv32-unknown-elf-gcc # executable name on $PATH or full path to executable
 objdump_exe: riscv32-unknown-elf-objdump # executable name on $PATH or full path to executable, optional
 ref_model_exe: sail_riscv_sim # executable name on $PATH or full path to executable
-udb_config: antrv.yaml
+udb_config: antrv_rv32i_Zicsr.yaml
 linker_script: link.ld
 dut_include_dir: . # Directory containing DUT specific rvmodel_macros.h header
 harts: 1
-includ_priv_tests: False
+include_priv_tests: false

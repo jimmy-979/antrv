@@ -45,10 +45,13 @@ class SailReference(avl.Component):
                         }
                     )
 
-            if insn["csr_writes"]:
-                raise ValueError("CSR write checks haven't implemented yet")
-
             tr = InstructionTransaction(
-                "tr", None, pc, instruction, register_writes, memory_writes
+                "tr",
+                None,
+                pc,
+                instruction,
+                register_writes,
+                memory_writes,
+                insn["csr_writes"],
             )
             self.item_export.write(tr)

@@ -81,6 +81,12 @@ module antrv_cpu #(
   logic                      rf_we;
   logic                      memory_pending;
   logic               [31:0] memory_addr;
+  logic               [31:0] csr_mepc;
+  logic               [31:0] csr_operand;
+  logic               [31:0] csr_write_data;
+  logic                      csr_instruction;
+  logic                      csr_supported;
+  logic                      csr_we;
 
   // ---------------------------- PC generation ---------------------------- //
   always_ff @(posedge clk_i or negedge rst_n_i) begin
@@ -241,6 +247,8 @@ module antrv_cpu #(
 
   // ---------------------------- Register file ---------------------------- //
   assign rf_we = opcode == LOAD ? dmem_rdata_valid :
+                 opcode == SYSTEM && funct3 != 3'b000 ?
+                 csr_supported && alu_result_valid && state == ALU :
                  opcode != BRANCH && opcode != STORE && opcode != MISC_MEM &&
                  alu_result_valid && state == ALU;
   assign rf_raddr = rf_sel_rs2 ? rs2 : rs1;
@@ -257,7 +265,7 @@ module antrv_cpu #(
   end
 
   always_comb begin
-    rf_wdata = opcode == LOAD ? load_data : alu_result;
+    rf_wdata = opcode == LOAD ? load_data : csr_instruction ? csr_mepc : alu_result;
     if (opcode == OP || opcode == OP_IMM) begin
       case (funct3)
         3'b010: begin
@@ -271,6 +279,28 @@ module antrv_cpu #(
         default: ;
       endcase
     end
+  end
+
+  // Only mepc is implemented; trap handling and other CSRs are not yet present.
+  assign csr_instruction = opcode == SYSTEM && funct3 != 3'b000;
+  assign csr_supported = csr_instruction && imem_data_i[31:20] == 12'h341 && funct3[1:0] != 2'b00;
+  assign csr_operand = funct3[2] ? {27'b0, rs1} : rf_rdata;
+  assign csr_we = csr_supported && state == ALU && alu_result_valid &&
+                  (funct3[1:0] == 2'b01 || rs1 != 5'b0);
+
+  always_comb begin
+    case (funct3[1:0])
+      2'b01:   csr_write_data = csr_operand;
+      2'b10:   csr_write_data = csr_mepc | csr_operand;
+      2'b11:   csr_write_data = csr_mepc & ~csr_operand;
+      default: csr_write_data = csr_mepc;
+    endcase
+    csr_write_data[1:0] = 2'b00;
+  end
+
+  always_ff @(posedge clk_i or negedge rst_n_i) begin
+    if (!rst_n_i) csr_mepc <= 32'b0;
+    else if (csr_we) csr_mepc <= csr_write_data;
   end
 
   antrv_regfile #(
@@ -384,7 +414,10 @@ module antrv_cpu #(
 
         // ALU: Execute the instruction and complete memory operations.
         ALU: begin
-          if (dmem_rdata_valid) begin
+          if (csr_instruction && !csr_supported) begin
+            state           <= ALU;
+            alu_input_ready <= 1'b0;
+          end else if (dmem_rdata_valid) begin
             state           <= opcode == BRANCH ? PC : INSTR;
             pc_update       <= opcode != BRANCH;
             alu_input_ready <= 1'b0;
@@ -400,7 +433,7 @@ module antrv_cpu #(
           if (dmem_req_o && dmem_ready_i) begin
             dmem_rdata_valid <= 1'b1;
             alu_input_ready  <= 1'b0;
-          end else if (alu_result_valid) begin
+          end else if (alu_result_valid && !(csr_instruction && !csr_supported)) begin
             dmem_rdata_valid <= opcode != LOAD && opcode != STORE;
             // Prevent zero-distance shifts from completing again after reset.
             alu_input_ready  <= 1'b0;
