@@ -1,0 +1,6 @@
+avl-core
+capstone
+cocotb
+colorama
+peakrdl
+pyelftools

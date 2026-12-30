@@ -1,0 +1,226 @@
+# ============================================================
+# RISC-V Embedded Software Makefile
+# ============================================================
+
+# ---------------------------- Toolchain ------------------------------- #
+
+CROSS_COMPILE ?= riscv32-unknown-elf-
+
+CC      := $(CROSS_COMPILE)gcc
+OBJCOPY := $(CROSS_COMPILE)objcopy
+OBJDUMP := $(CROSS_COMPILE)objdump
+SIZE    := $(CROSS_COMPILE)size
+
+# ---------------------------- Configuration --------------------------- #
+
+BUILD         ?= build
+LINKER_SCRIPT ?= link.ld
+
+ARCH ?= rv32i
+ABI  ?= ilp32
+
+# ---------------------------- Common Makefile -------------------------- #
+
+CALLER_MAKEFILE := $(abspath $(lastword $(MAKEFILE_LIST)))
+CALLER_DIR := $(patsubst %/,%,$(dir $(CALLER_MAKEFILE)))
+include ../common.mk
+
+# ---------------------------- Directories ----------------------------- #
+
+DRIVER_DIR     := drivers
+TEST_DIR       := tests
+COMMON_DIR     := tests/common
+HAL_INCLUDE_DIR ?= ../hal/build/c-header
+
+# ---------------------------- Compiler flags -------------------------- #
+
+ARCH_FLAGS := -march=$(ARCH) -mabi=$(ABI) -mcmodel=medany
+
+CFLAGS ?= -O2 -g
+CFLAGS += $(ARCH_FLAGS)
+CFLAGS += -ffunction-sections -fdata-sections
+CFLAGS += -Wall -Wextra
+
+CPPFLAGS += -I$(DRIVER_DIR)
+CPPFLAGS += -I$(COMMON_DIR)
+CPPFLAGS += -I$(HAL_INCLUDE_DIR)
+
+ASFLAGS += $(ARCH_FLAGS)
+
+# ---------------------------- Linker flags ----------------------------- #
+
+LDFLAGS += $(ARCH_FLAGS)
+LDFLAGS += -nostartfiles
+LDFLAGS += -T$(LINKER_SCRIPT)
+LDFLAGS += -Wl,--gc-sections
+LDFLAGS += -Wl,--build-id=none
+
+LDLIBS += -lc -lm -lgcc
+
+# ============================================================
+# Source discovery
+# ============================================================
+
+# Automatically discover top-level C and assembly tests.
+TEST_C_SRCS := $(wildcard $(TEST_DIR)/*.c)
+TEST_S_SRCS := $(wildcard $(TEST_DIR)/*.S)
+
+# Common source files linked into every executable.
+COMMON_SRCS := \
+	startup.S \
+	syscalls.c \
+	$(wildcard $(DRIVER_DIR)/*.c)
+
+# ============================================================
+# Object files
+# ============================================================
+
+COMMON_OBJS := \
+	$(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(COMMON_SRCS))) \
+	$(patsubst %.S,$(BUILD)/%.o,$(filter %.S,$(COMMON_SRCS)))
+
+# ============================================================
+# Executable discovery
+# ============================================================
+
+# One ELF for each top-level test source.
+TEST_ELFS := \
+	$(patsubst $(TEST_DIR)/%.c,$(BUILD)/%.elf,$(TEST_C_SRCS)) \
+	$(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
+ASM_TEST_ELFS := $(patsubst $(TEST_DIR)/%.S,$(BUILD)/%.elf,$(TEST_S_SRCS))
+TEST_OBJS := \
+	$(patsubst %.c,$(BUILD)/%.o,$(TEST_C_SRCS)) \
+	$(patsubst %.S,$(BUILD)/%.o,$(TEST_S_SRCS))
+
+.SECONDARY: $(TEST_OBJS)
+
+ELFS := $(TEST_ELFS)
+
+# All individual test names.
+TEST_NAMES := $(basename $(notdir $(TEST_ELFS)))
+
+# ============================================================
+# Default target
+# ============================================================
+
+.DEFAULT_GOAL := all
+
+.PHONY: all
+all: $(ELFS)
+
+# ============================================================
+# Compilation rules
+# ============================================================
+
+# C sources
+$(BUILD)/%.o: %.c $(HAL_OUTPUTS)
+	$(call INFO,Compiling $<)
+	@mkdir -p $(dir $@)
+	@$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+# Assembly sources
+$(BUILD)/%.o: %.S
+	$(call INFO,Assembling $<)
+	@mkdir -p $(dir $@)
+	@$(CC) $(CPPFLAGS) $(ASFLAGS) -MMD -MP -c $< -o $@
+
+# ============================================================
+# Linking rules
+# ============================================================
+
+# Generic test executable.
+# Example: build/uart_test.elf
+#          build/gpio_c_test.elf
+$(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o $(COMMON_OBJS)
+	$(call INFO,Linking $@)
+	@mkdir -p $(dir $@)
+	@$(CC) $(LDFLAGS) \
+		-Wl,-Map,$(@:.elf=.map) \
+		-o $@ $^ $(LDLIBS)
+	$(call INFO,Build completed: $@)
+	@$(SIZE) $@
+
+# Assembly tests define their own entry point and don't use the C startup.
+$(ASM_TEST_ELFS): $(BUILD)/%.elf: $(BUILD)/$(TEST_DIR)/%.o
+	$(call INFO,Linking assembly test $@)
+	@mkdir -p $(dir $@)
+	@$(CC) $(LDFLAGS) \
+		-Wl,-Map,$(@:.elf=.map) \
+		-o $@ $< $(LDLIBS)
+	$(call INFO,Build completed: $@)
+	@$(SIZE) $@
+
+# ============================================================
+# Individual test targets
+# ============================================================
+
+.PHONY: $(TEST_NAMES)
+
+$(TEST_NAMES): %: $(BUILD)/%.elf
+
+# ============================================================
+# HEX generation
+# ============================================================
+
+HEX_FILES := $(ELFS:.elf=.hex)
+
+.PHONY: hex
+hex: $(HEX_FILES)
+	$(call INFO,HEX generation completed)
+
+$(BUILD)/%.hex: $(BUILD)/%.elf
+	$(call INFO,Generating HEX $@)
+	$(OBJCOPY) -O verilog $< $@
+
+# ============================================================
+# Disassembly
+# ============================================================
+
+DIS_FILES := $(ELFS:.elf=.dis)
+
+.PHONY: disasm
+disasm: $(DIS_FILES)
+	$(call INFO,Disassembly generation completed)
+
+$(BUILD)/%.dis: $(BUILD)/%.elf
+	$(call INFO,Generating disassembly $@)
+	$(OBJDUMP) -d -S $< > $@
+
+# ============================================================
+# Clean
+# ============================================================
+
+.PHONY: clean
+clean:
+	$(call INFO,Cleaning build directory: $(BUILD))
+	@rm -rf $(BUILD)
+
+# ============================================================
+# Help
+# ============================================================
+
+.PHONY: help
+help:
+	$(call INFO,RISC-V Embedded Software Build)
+	@printf '\nTargets:\n'
+	@printf '  all       Build all tests\n'
+	@printf '  hex       Generate HEX files\n'
+	@printf '  disasm    Generate disassembly files\n'
+	@printf '  clean     Remove build directory\n'
+	@printf '  help      Show this message\n'
+	@printf '\nDiscovered tests:\n'
+	@$(foreach test,$(TEST_NAMES),printf '  $(test)\n';)
+	@printf '\nConfiguration:\n'
+	@printf '  CROSS_COMPILE=$(CROSS_COMPILE)\n'
+	@printf '  ARCH=$(ARCH)\n'
+	@printf '  ABI=$(ABI)\n'
+	@printf '  LINKER_SCRIPT=$(LINKER_SCRIPT)\n'
+	@printf '  BUILD=$(BUILD)\n'
+	@printf '  HAL_INCLUDE_DIR=$(HAL_INCLUDE_DIR)\n'
+
+# ============================================================
+# Dependency files
+# ============================================================
+
+DEPS := $(shell find $(BUILD) -name '*.d' 2>/dev/null)
+-include $(DEPS)
