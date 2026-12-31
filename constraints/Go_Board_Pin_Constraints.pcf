@@ -3,59 +3,59 @@
 # Package:            VQ100
 
 # Main FPGA Clock
-set_io i_Clk 15
+set_io clk_i 15
 
 # LED Pins:
-set_io o_LED_1 56
-set_io o_LED_2 57
-set_io o_LED_3 59
-set_io o_LED_4 60
+set_io led_1_io 56
+set_io led_2_io 57
+set_io led_3_io 59
+set_io led_4_io 60
 
 # Push-Button Switches
-set_io i_Switch_1 53
-set_io i_Switch_2 51
-set_io i_Switch_3 54
-set_io i_Switch_4 52
+set_io switch_1_io 53
+set_io switch_2_io 51
+set_io switch_3_io 54
+set_io switch_4_io 52
 
 # 7 Segment Outputs
-set_io o_Segment1_A 3
-set_io o_Segment1_B 4
-set_io o_Segment1_C 93
-set_io o_Segment1_D 91
-set_io o_Segment1_E 90
-set_io o_Segment1_F 1
-set_io o_Segment1_G 2
-set_io o_Segment2_A 100
-set_io o_Segment2_B 99
-set_io o_Segment2_C 97
-set_io o_Segment2_D 95
-set_io o_Segment2_E 94
-set_io o_Segment2_F 8
-set_io o_Segment2_G 96
+set_io segment1_a_o 3
+set_io segment1_b_o 4
+set_io segment1_c_o 93
+set_io segment1_d_o 91
+set_io segment1_e_o 90
+set_io segment1_f_o 1
+set_io segment1_g_o 2
+set_io segment2_a_o 100
+set_io segment2_b_o 99
+set_io segment2_c_o 97
+set_io segment2_d_o 95
+set_io segment2_e_o 94
+set_io segment2_f_o 8
+set_io segment2_g_o 96
 
 # UART Outputs
-set_io i_UART_RX 73
-set_io o_UART_TX 74
+set_io uart_rx_i 73
+set_io uart_tx_o 74
 
 # VGA Outputs
-set_io o_VGA_HSync 26
-set_io o_VGA_VSync 27
-set_io o_VGA_Red_0 36
-set_io o_VGA_Red_1 37
-set_io o_VGA_Red_2 40
-set_io o_VGA_Grn_0 29
-set_io o_VGA_Grn_1 30
-set_io o_VGA_Grn_2 33
-set_io o_VGA_Blu_0 28
-set_io o_VGA_Blu_1 41
-set_io o_VGA_Blu_2 42
+set_io vga_hsync_o 26
+set_io vga_vsync_o 27
+set_io vga_red_0_o 36
+set_io vga_red_1_o 37
+set_io vga_red_2_o 40
+set_io vga_grn_0_o 29
+set_io vga_grn_1_o 30
+set_io vga_grn_2_o 33
+set_io vga_blu_0_o 28
+set_io vga_blu_1_o 41
+set_io vga_blu_2_o 42
 
 # PMOD Signals
-set_io io_PMOD_1 65
-set_io io_PMOD_2 64
-set_io io_PMOD_3 63
-set_io io_PMOD_4 62
-set_io io_PMOD_7 78
-set_io io_PMOD_8 79
-set_io io_PMOD_9 80
-set_io io_PMOD_10 81
+set_io pmod_1_io 65
+set_io pmod_2_io 64
+set_io pmod_3_io 63
+set_io pmod_4_io 62
+set_io pmod_7_io 78
+set_io pmod_8_io 79
+set_io pmod_9_io 80
+set_io pmod_10_io 81
