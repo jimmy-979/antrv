@@ -1,7 +1,8 @@
 module antrv_cpu #(
     parameter int IMEM_ADDR_WIDTH = 9,
     parameter int XLEN            = 32,
-    parameter bit ENA_ZICSR       = 1'b1
+    parameter bit ENA_ZICSR       = 1'b1,
+    parameter bit ENA_M           = 1'b1
 ) (
     input  logic                       clk_i,
     input  logic                       rst_n_i,
@@ -23,7 +24,7 @@ module antrv_cpu #(
   logic [     4:0] rs2;
   logic [     4:0] rd;
   logic [     2:0] funct3;
-  logic            funct7;
+  logic [     6:0] funct7;
   typedef enum logic [4:0] {
     LOAD     = 5'b00000,
     MISC_MEM = 5'b00011,
@@ -88,6 +89,7 @@ module antrv_cpu #(
   logic                      csr_instruction;
   logic                      csr_supported;
   logic                      csr_we;
+  logic                      unsupported_m;
 
   // ---------------------------- PC generation ---------------------------- //
   always_ff @(posedge clk_i or negedge rst_n_i) begin
@@ -148,7 +150,7 @@ module antrv_cpu #(
   assign rd = imem_data_i[11:7];
   // Function fields
   assign funct3 = imem_data_i[14:12];
-  assign funct7 = imem_data_i[30];
+  assign funct7 = imem_data_i[31:25];
   // Opcode
   assign opcode = opcode_t'(imem_data_i[1:0] == 2'b11 ? imem_data_i[6:2] : 5'b11111);
   // Immediate fields
@@ -245,7 +247,8 @@ module antrv_cpu #(
   end
 
   antrv_alu #(
-      .DATA_WIDTH(XLEN)
+      .DATA_WIDTH(XLEN),
+      .ENA_M     (ENA_M)
   ) inst_alu (
       .clk_i      (clk_i),
       .rst_n_i    (rst_n_i),
@@ -260,7 +263,8 @@ module antrv_cpu #(
   );
 
   // ---------------------------- Register file ---------------------------- //
-  assign rf_we = opcode == LOAD ? dmem_rdata_valid :
+  assign rf_we = unsupported_m ? 1'b0 :
+                 opcode == LOAD ? dmem_rdata_valid :
                  opcode == SYSTEM && funct3 != 3'b000 ?
                  csr_supported && alu_result_valid && state == ALU :
                  opcode != BRANCH && opcode != STORE && opcode != MISC_MEM &&
@@ -280,7 +284,7 @@ module antrv_cpu #(
 
   always_comb begin
     rf_wdata = opcode == LOAD ? load_data : csr_instruction ? csr_mepc : alu_result;
-    if (opcode == OP || opcode == OP_IMM) begin
+    if (opcode == OP_IMM || (opcode == OP && funct7 != 7'b0000001)) begin
       case (funct3)
         3'b010: begin
           rf_wdata = {XLEN{1'b0}};
@@ -299,6 +303,7 @@ module antrv_cpu #(
   assign csr_instruction = opcode == SYSTEM && funct3 != 3'b000;
   assign csr_supported = ENA_ZICSR && csr_instruction &&
                          imem_data_i[31:20] == 12'h341 && funct3[1:0] != 2'b00;
+  assign unsupported_m = opcode == OP && funct7 == 7'b0000001 && !ENA_M;
 
   if (ENA_ZICSR) begin : gen_zicsr
     assign csr_operand = funct3[2] ? {27'b0, rs1} : rf_rdata;
@@ -354,21 +359,35 @@ module antrv_cpu #(
             3'b110: alu_operation = antrv_pkg::ALU_OR;  // ORI
             3'b111: alu_operation = antrv_pkg::ALU_AND;  // ANDI
             3'b001: alu_operation = antrv_pkg::ALU_SLL;  // SLLI
-            3'b101: alu_operation = funct7 ? antrv_pkg::ALU_SRA : antrv_pkg::ALU_SRL;
+            3'b101: alu_operation = funct7[5] ? antrv_pkg::ALU_SRA : antrv_pkg::ALU_SRL;
             default: alu_operation = antrv_pkg::ALU_ADD;
           endcase
         end
         OP: begin
-          case (funct3)
-            3'b000: alu_operation = funct7 ? antrv_pkg::ALU_SUB : antrv_pkg::ALU_ADD;
-            3'b001: alu_operation = antrv_pkg::ALU_SLL;  // SLL
-            3'b010, 3'b011: alu_operation = antrv_pkg::ALU_SUB;  // SLT / SLTU
-            3'b100: alu_operation = antrv_pkg::ALU_XOR;  // XOR
-            3'b101: alu_operation = funct7 ? antrv_pkg::ALU_SRA : antrv_pkg::ALU_SRL;
-            3'b110: alu_operation = antrv_pkg::ALU_OR;  // OR
-            3'b111: alu_operation = antrv_pkg::ALU_AND;  // AND
-            default: alu_operation = antrv_pkg::ALU_AND;
-          endcase
+          if (funct7 == 7'b0000001) begin
+            // M-extension instructions
+            unique case (funct3)
+              3'b000: alu_operation = antrv_pkg::ALU_MUL;  // MUL
+              3'b001: alu_operation = antrv_pkg::ALU_MULH;  // MULH
+              3'b010: alu_operation = antrv_pkg::ALU_MULHSU;  // MULHSU
+              3'b011: alu_operation = antrv_pkg::ALU_MULHU;  // MULHU
+              3'b100: alu_operation = antrv_pkg::ALU_DIV;  // DIV
+              3'b101: alu_operation = antrv_pkg::ALU_DIVU;  // DIVU
+              3'b110: alu_operation = antrv_pkg::ALU_REM;  // REM
+              3'b111: alu_operation = antrv_pkg::ALU_REMU;  // REMU
+            endcase
+          end else begin
+            // Standard ALU instructions
+            unique case (funct3)
+              3'b000: alu_operation = funct7[5] ? antrv_pkg::ALU_SUB : antrv_pkg::ALU_ADD;
+              3'b001: alu_operation = antrv_pkg::ALU_SLL;  // SLL
+              3'b010, 3'b011: alu_operation = antrv_pkg::ALU_SUB;  // SLT / SLTU
+              3'b100: alu_operation = antrv_pkg::ALU_XOR;  // XOR
+              3'b101: alu_operation = funct7[5] ? antrv_pkg::ALU_SRA : antrv_pkg::ALU_SRL;
+              3'b110: alu_operation = antrv_pkg::ALU_OR;  // OR
+              3'b111: alu_operation = antrv_pkg::ALU_AND;  // AND
+            endcase
+          end
         end
         BRANCH: alu_operation = antrv_pkg::ALU_SUB;
         default: alu_operation = antrv_pkg::ALU_ADD;
@@ -437,7 +456,7 @@ module antrv_cpu #(
 
         // ALU: Execute the instruction and complete memory operations.
         ALU: begin
-          if (csr_instruction && !csr_supported) begin
+          if ((csr_instruction && !csr_supported) || unsupported_m) begin
             state           <= ALU;
             alu_input_ready <= 1'b0;
           end else if (dmem_rdata_valid) begin
@@ -456,7 +475,7 @@ module antrv_cpu #(
           if (dmem_req_o && dmem_ready_i) begin
             dmem_rdata_valid <= 1'b1;
             alu_input_ready  <= 1'b0;
-          end else if (alu_result_valid && !(csr_instruction && !csr_supported)) begin
+          end else if (alu_result_valid && !(csr_instruction && !csr_supported) && !unsupported_m) begin
             dmem_rdata_valid <= opcode != LOAD && opcode != STORE;
             // Prevent zero-distance shifts from completing again after reset.
             alu_input_ready  <= 1'b0;

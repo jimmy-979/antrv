@@ -42,7 +42,12 @@ COMPILE_ARGS += $(abspath ../hal/build/regblock/verilator.vlt)
 
 # Set to 1 to enable waveform generation.
 WAVES ?= 0
-SIM_BUILD ?= build/waves-$(WAVES)
+ifeq ($(origin SIM_BUILD),undefined)
+SIM_BUILD := build/waves-$(WAVES)
+CLEAN_BUILD := build
+else
+CLEAN_BUILD := $(SIM_BUILD)
+endif
 ifeq ($(WAVES),1)
   COMPILE_ARGS += --trace-fst --trace-structs
   SIM_ARGS += --trace --trace-file "$(TRACE_FILE)"
@@ -98,7 +103,7 @@ help:
 		'  html        Generate a test-status report.' \
 		'  hal         Build HAL register files.' \
 		'  firmware    Build HAL and firmware.' \
-		'  clean       Remove the simulation build directory.' \
+		'  clean       Remove build/, or SIM_BUILD if explicitly set.' \
 		'  cleanall    Also remove HAL and firmware builds.' \
 		'  help        Show this message.' \
 		'' \
@@ -125,6 +130,6 @@ html: firmware
 	@python3 ../python/run_cocotb_tests.py --make "$(MAKE)" --build "$(SIM_BUILD)" --html "$(SIM_BUILD)/report.html"
 
 clean:
-	$(call INFO,Cleaning build directory: $(SIM_BUILD))
-	@rm -rf "$(SIM_BUILD)"
+	$(call INFO,Cleaning build directory: $(CLEAN_BUILD))
+	@rm -rf "$(CLEAN_BUILD)"
 endif

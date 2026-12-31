@@ -1,6 +1,7 @@
 module tb_antrv #(
     parameter int GPIO_WIDTH = gpio_reg_file_pkg::GPIO_WIDTH,
-    parameter bit ENA_ZICSR  = 1'b1
+    parameter bit ENA_ZICSR  = 1'b1,
+    parameter bit ENA_M      = 1'b1
 ) ();
 
   logic                  clk;
@@ -19,7 +20,8 @@ module tb_antrv #(
 
   antrv_top #(
       .GPIO_WIDTH(GPIO_WIDTH),
-      .ENA_ZICSR (ENA_ZICSR)
+      .ENA_ZICSR (ENA_ZICSR),
+      .ENA_M     (ENA_M)
   ) inst_antrv (
       .clk_i       (clk),
       .rst_n_i     (rst_n),
