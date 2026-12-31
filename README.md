@@ -93,8 +93,22 @@ cd code
 make LINKER_SCRIPT=fpga_link.ld gpio_c_test
 
 cd ../synthesis
-make bits ELF=../code/build/gpio_c_test.elf
+make FPGA=ice40 bits ELF=../code/build/gpio_c_test.elf
 ```
+
+Use `FPGA=ice40` for the default Go Board/iCE40 flow or `FPGA=zynq` for the
+Yosys synthesis plus Vivado implementation flow:
+
+```bash
+make FPGA=zynq synth
+make FPGA=zynq pnr
+make FPGA=zynq bits
+```
+
+The Zynq flow defaults to `VIVADO_PART=xc7z010clg400-1` and uses
+`constraints/EBAZ4205.xdc` as the default Vivado constraints file. The EBAZ4205
+[board schematic](docs/ebaz4205_schematic.pdf) is included for pin verification.
+Override both with `VIVADO_PART=<part>` and `XDC=<constraints.xdc>` if needed.
 
 The ELF converter rejects loadable segments that exceed the configured FPGA
 memory sizes. ROM/RAM images are generated under `synthesis/build/meminit` and

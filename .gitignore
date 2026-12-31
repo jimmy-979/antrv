@@ -3,3 +3,6 @@ build
 *.vcd
 *.fst
 results.xml
+.Xil/
+clockInfo.txt
+vivado_featurestore.json

@@ -1,0 +1,57 @@
+VIVADO_PART ?= xc7z010clg400-1
+XDC ?= ../constraints/EBAZ4205.xdc
+YOSYS_XILINX_FLAGS ?=
+
+NETLIST := $(BUILD)/synth/$(TOP).v
+DCP := $(BUILD)/pnr/$(TOP).route.dcp
+UTILIZATION := $(BUILD)/pnr/$(TOP).utilization.rpt
+UTILIZATION_STATS := $(BUILD)/pnr/$(TOP).utilization.stats
+BIT := $(BUILD)/bitstream/$(TOP).bit
+
+.PHONY: synth pnr bits
+
+synth: $(NETLIST)
+$(NETLIST): $(DESIGN) $(wildcard ../manifest/*.toml) $(SOURCES) $(HAL_OUTPUTS) $(MEM_INIT_FILES)
+	@mkdir -p $(BUILD)/synth
+	@yosys -p "$$(printf '%s\n' \
+		'read_slang $(SLANG_DEFINES) --top $(TOP) $(SOURCES);' \
+		'synth_xilinx -family xc7 -flatten -top $(TOP) $(YOSYS_XILINX_FLAGS);' \
+		'write_verilog -noattr $@;' )" > $(BUILD)/synth/$(TOP).synth.log 2>&1; \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then \
+		$(call ERROR,Yosys Xilinx synthesis failed (exit code $$status)); \
+		exit $$status; \
+	fi; \
+	python3 ../python/yosys_stats.py \
+		$(BUILD)/synth/$(TOP).synth.log \
+		$(BUILD)/synth/$(TOP).synth.stats || \
+		{ $(call ERROR,Yosys statistics parsing failed); exit 1; }
+
+pnr: $(DCP)
+$(DCP): $(NETLIST) $(if $(strip $(XDC)),$(XDC),) zynq.tcl
+	@mkdir -p $(BUILD)/pnr
+	@if [ -z "$(XDC)" ]; then $(call ERROR,XDC is required for FPGA=zynq); exit 1; fi
+	@vivado -mode batch -nojournal -nolog -source zynq.tcl -tclargs \
+		$(TOP) $(VIVADO_PART) $(abspath $(NETLIST)) $(abspath $(DCP)) $(abspath $(BIT)) $(abspath $(XDC)) $(abspath $(UTILIZATION)) impl > $(BUILD)/pnr/$(TOP).pnr.log 2>&1; \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then \
+		$(call ERROR,Vivado implementation failed (exit code $$status)); \
+		$(call ERROR,See $(BUILD)/pnr/$(TOP).pnr.log); \
+		exit $$status; \
+	fi; \
+	python3 ../python/vivado_stats.py \
+		$(UTILIZATION) \
+		$(UTILIZATION_STATS) \
+		--part $(VIVADO_PART)
+
+bits: $(BIT)
+$(BIT): $(DCP) zynq.tcl
+	@mkdir -p $(BUILD)/bitstream
+	@vivado -mode batch -nojournal -nolog -source zynq.tcl -tclargs \
+		$(TOP) $(VIVADO_PART) $(abspath $(NETLIST)) $(abspath $(DCP)) $(abspath $(BIT)) $(abspath $(XDC)) $(abspath $(UTILIZATION)) bit > $(BUILD)/bitstream/$(TOP).bitstream.log 2>&1; \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then \
+		$(call ERROR,Vivado bitstream generation failed (exit code $$status)); \
+		$(call ERROR,See $(BUILD)/bitstream/$(TOP).bitstream.log); \
+		exit $$status; \
+	fi
