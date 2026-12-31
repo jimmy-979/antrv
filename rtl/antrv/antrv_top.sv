@@ -17,7 +17,8 @@ module antrv_top #(
     parameter int           CLOCK_FREQ       = 25_000_000,
     // Memory initialization files
     parameter string        ROM_INIT_FILE    = `ANTRV_ROM_INIT_FILE,
-    parameter string        RAM_INIT_FILE    = `ANTRV_RAM_INIT_FILE
+    parameter string        RAM_INIT_FILE    = `ANTRV_RAM_INIT_FILE,
+    parameter bit           ENA_ZICSR        = 1'b1
 ) (
     input  logic                  clk_i,
     input  logic                  rst_n_i,
@@ -102,7 +103,8 @@ module antrv_top #(
   // ------------------------------------------------------------
 
   antrv_cpu #(
-      .IMEM_ADDR_WIDTH(ROM_ADDR_WIDTH)
+      .IMEM_ADDR_WIDTH(ROM_ADDR_WIDTH),
+      .ENA_ZICSR      (ENA_ZICSR)
   ) inst_cpu (
       .clk_i  (clk_i),
       .rst_n_i(rst_n_i),

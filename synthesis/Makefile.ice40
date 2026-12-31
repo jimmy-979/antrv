@@ -1,4 +1,4 @@
-YOSYS_SYNTH_FLAGS ?=
+YOSYS_SYNTH_FLAGS ?= -nocarry # Map arithmetic to LUTs instead of carry cells; add -noflatten to preserve module hierarchy.
 SDC ?= ../constraints/Go_Board_Clock_Constraint.sdc
 PCF ?= ../constraints/Go_Board_Pin_Constraints.pcf
 

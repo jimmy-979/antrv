@@ -1,4 +1,6 @@
-module antrv_fpga_top (
+module antrv_fpga_top #(
+    parameter bit ENA_ZICSR = 1'b1
+) (
     input  logic i_Clk,
     inout  wire  o_LED_1,
     inout  wire  o_LED_2,
@@ -60,6 +62,7 @@ module antrv_fpga_top (
   antrv_top #(
       .ROM_ADDR_WIDTH($clog2('h400 / 4)),
       .RAM_ADDR_WIDTH($clog2('h400 / 4)),
+      .ENA_ZICSR     (ENA_ZICSR),
       .GPIO_WIDTH    (8)
   ) inst_antrv_top (
       .clk_i(i_Clk),

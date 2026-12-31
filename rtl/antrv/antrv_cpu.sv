@@ -1,6 +1,7 @@
 module antrv_cpu #(
     parameter int IMEM_ADDR_WIDTH = 9,
-    parameter int XLEN            = 32
+    parameter int XLEN            = 32,
+    parameter bit ENA_ZICSR       = 1'b1
 ) (
     input  logic                       clk_i,
     input  logic                       rst_n_i,
@@ -296,24 +297,33 @@ module antrv_cpu #(
 
   // Only mepc is implemented; trap handling and other CSRs are not yet present.
   assign csr_instruction = opcode == SYSTEM && funct3 != 3'b000;
-  assign csr_supported = csr_instruction && imem_data_i[31:20] == 12'h341 && funct3[1:0] != 2'b00;
-  assign csr_operand = funct3[2] ? {27'b0, rs1} : rf_rdata;
-  assign csr_we = csr_supported && state == ALU && alu_result_valid &&
-                  (funct3[1:0] == 2'b01 || rs1 != 5'b0);
+  assign csr_supported = ENA_ZICSR && csr_instruction &&
+                         imem_data_i[31:20] == 12'h341 && funct3[1:0] != 2'b00;
 
-  always_comb begin
-    case (funct3[1:0])
-      2'b01:   csr_write_data = csr_operand;
-      2'b10:   csr_write_data = csr_mepc | csr_operand;
-      2'b11:   csr_write_data = csr_mepc & ~csr_operand;
-      default: csr_write_data = csr_mepc;
-    endcase
-    csr_write_data[1:0] = 2'b00;
-  end
+  if (ENA_ZICSR) begin : gen_zicsr
+    assign csr_operand = funct3[2] ? {27'b0, rs1} : rf_rdata;
+    assign csr_we = csr_supported && state == ALU && alu_result_valid &&
+                    (funct3[1:0] == 2'b01 || rs1 != 5'b0);
 
-  always_ff @(posedge clk_i or negedge rst_n_i) begin
-    if (!rst_n_i) csr_mepc <= 32'b0;
-    else if (csr_we) csr_mepc <= csr_write_data;
+    always_comb begin
+      case (funct3[1:0])
+        2'b01:   csr_write_data = csr_operand;
+        2'b10:   csr_write_data = csr_mepc | csr_operand;
+        2'b11:   csr_write_data = csr_mepc & ~csr_operand;
+        default: csr_write_data = csr_mepc;
+      endcase
+      csr_write_data[1:0] = 2'b00;
+    end
+
+    always_ff @(posedge clk_i or negedge rst_n_i) begin
+      if (!rst_n_i) csr_mepc <= 32'b0;
+      else if (csr_we) csr_mepc <= csr_write_data;
+    end
+  end else begin : gen_no_zicsr
+    assign csr_operand = 32'b0;
+    assign csr_we = 1'b0;
+    assign csr_write_data = 32'b0;
+    assign csr_mepc = 32'b0;
   end
 
   antrv_regfile #(
