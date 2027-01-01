@@ -22,7 +22,7 @@ class AntrvInterface(avl.Object):
         self.rom = self.hdl.inst_antrv.inst_rom.mem
 
         self.ram_we = self.hdl.inst_antrv.inst_ram.we_i
-        self.ram_phys_waddr = self.hdl.inst_antrv.inst_cpu.alu_result
+        self.ram_phys_waddr = self.hdl.inst_antrv.inst_cpu.dmem_addr_o
         self.ram_lcl_waddr = self.hdl.inst_antrv.inst_ram.waddr_i
         self.ram = self.hdl.inst_antrv.inst_ram.mem
 
@@ -34,6 +34,9 @@ class AntrvInterface(avl.Object):
         self.regs = self.hdl.inst_antrv.inst_cpu.inst_regfile.mem
         self.fp_we = self.hdl.inst_antrv.inst_cpu.fp_we
         self.fp_waddr = self.hdl.inst_antrv.inst_cpu.rd
+        self.fp_flags_we = self.hdl.inst_antrv.inst_cpu.fp_flags_we
+        self.fp_exception_flags = self.hdl.inst_antrv.inst_cpu.fp_exception_flags
+        self.csr_fcsr = self.hdl.inst_antrv.inst_cpu.csr_fcsr
 
         self.csr_we = self.hdl.inst_antrv.inst_cpu.csr_we
         self.csr_write_data = self.hdl.inst_antrv.inst_cpu.csr_write_data

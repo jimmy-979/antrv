@@ -34,12 +34,18 @@ module antrv_cpu #(
   logic [     6:0] funct7;
   typedef enum logic [4:0] {
     LOAD     = 5'b00000,
+    LOAD_FP  = 5'b00001,
     MISC_MEM = 5'b00011,
     OP_IMM   = 5'b00100,
     AUIPC    = 5'b00101,
     STORE    = 5'b01000,
+    STORE_FP = 5'b01001,
     OP       = 5'b01100,
     LUI      = 5'b01101,
+    MADD     = 5'b10000,
+    MSUB     = 5'b10001,
+    NMSUB    = 5'b10010,
+    NMADD    = 5'b10011,
     OP_FP    = 5'b10100,
     BRANCH   = 5'b11000,
     JALR     = 5'b11001,
@@ -76,6 +82,53 @@ module antrv_cpu #(
   logic               fp_we;
   logic               fmv_w_x;
   logic               fmv_x_w;
+  logic               fclass_s;
+  logic               fsgnj_s;
+  logic               fminmax_s;
+  logic               fcompare_s;
+  logic               fcvt_to_int;
+  logic               fcvt_to_float;
+  logic               fp_convert;
+  logic               fp_convert_started;
+  logic               fp_convert_done;
+  logic    [     2:0] fp_rounding;
+  logic    [    31:0] fp_convert_result;
+  logic    [     4:0] fp_convert_flags;
+  logic               fp_complete;
+  logic               fp_add;
+  logic               fp_add_started;
+  logic               fp_add_done;
+  logic    [    31:0] fp_add_result;
+  logic    [     4:0] fp_add_flags;
+  logic               fp_mul;
+  logic               fp_fused_valid;
+  logic               fp_mul_operation;
+  logic               fp_mul_started;
+  logic               fp_mul_done;
+  logic    [    31:0] fp_mul_result;
+  logic    [     4:0] fp_mul_flags;
+  logic               fp_div;
+  logic               fp_sqrt;
+  logic               fp_divsqrt_started;
+  logic               fp_divsqrt_done;
+  logic    [    31:0] fp_divsqrt_result;
+  logic    [     4:0] fp_divsqrt_flags;
+  logic    [     4:0] fp_exception_flags;
+  logic               fp_binary;
+  logic    [    63:0] fp_operand_a;
+  logic    [    63:0] fp_operand_b;
+  logic    [    63:0] fp_operand_c;
+  logic               fp_third_phase;
+  logic    [    31:0] fp_result;
+  logic    [     4:0] fp_flags;
+  logic               fp_flags_we;
+  logic    [    31:0] fp_class_value;
+  logic    [     9:0] fp_class_result;
+  logic               fp_fused;
+  logic               fp_load;
+  logic               fp_store;
+  logic               memory_load;
+  logic               memory_store;
   // Control
   typedef enum logic [1:0] {
     INSTR,
@@ -128,9 +181,11 @@ module antrv_cpu #(
   // ---------------------- Instruction / Data buses ----------------------- //
   assign imem_addr_o = pc[IMEM_ADDR_WIDTH+1:2];
 
-  assign dmem_req_o = state == ALU && (opcode == LOAD || opcode == STORE) &&
+  assign memory_load = opcode == LOAD || fp_load;
+  assign memory_store = opcode == STORE || fp_store;
+  assign dmem_req_o = state == ALU && (memory_load || memory_store) && !unsupported_fp &&
                       (alu_result_valid || memory_pending) && !dmem_rdata_valid;
-  assign dmem_we_o = opcode == STORE && dmem_req_o;
+  assign dmem_we_o = memory_store && dmem_req_o;
   assign dmem_addr_o = memory_pending ? memory_addr : alu_result;
 
   always_ff @(posedge clk_i or negedge rst_n_i) begin
@@ -155,7 +210,7 @@ module antrv_cpu #(
       end
       default: begin
         dmem_wmask_o = 4'b1111;
-        dmem_wdata_o = latched_rf_rdata;
+        dmem_wdata_o = fp_store ? fp_rdata[31:0] : latched_rf_rdata;
       end
     endcase
   end
@@ -221,14 +276,15 @@ module antrv_cpu #(
       default: begin
         case (opcode)
           LOAD, OP_IMM, STORE, OP, BRANCH: alu_ina = rf_rdata;
+          LOAD_FP, STORE_FP: alu_ina = rs1 == 5'b0 ? '0 : rf_rdata;
           AUIPC, JALR, JAL: alu_ina = pc;
           default: alu_ina = {XLEN{1'b0}};
         endcase
 
         case (opcode)
-          LOAD, OP_IMM: alu_inb = immI;
+          LOAD, LOAD_FP, OP_IMM: alu_inb = immI;
           AUIPC, LUI: alu_inb = immU;
-          STORE: alu_inb = immS;
+          STORE, STORE_FP: alu_inb = immS;
           OP, BRANCH: alu_inb = latched_rf_rdata;
           JALR, JAL: alu_inb = XLEN'(32'd4);
           default: alu_inb = {XLEN{1'b0}};
@@ -246,7 +302,33 @@ module antrv_cpu #(
       latched_alu_carry_out <= 1'b0;
       latched_signed_less   <= 1'b0;
       load_offset           <= 2'b0;
+      fp_operand_a          <= 64'b0;
+      fp_operand_b          <= 64'b0;
+      fp_operand_c          <= 64'b0;
+      fp_third_phase        <= 1'b0;
+      fp_convert_started    <= 1'b0;
+      fp_add_started        <= 1'b0;
+      fp_mul_started        <= 1'b0;
+      fp_divsqrt_started    <= 1'b0;
     end else begin
+      if (state != ALU) fp_convert_started <= 1'b0;
+      else if (fp_convert && !unsupported_fp) fp_convert_started <= 1'b1;
+      if (state != ALU) fp_add_started <= 1'b0;
+      else if (fp_add && !unsupported_fp) fp_add_started <= 1'b1;
+      if (state != ALU) fp_mul_started <= 1'b0;
+      else if (fp_mul_operation && !unsupported_fp) fp_mul_started <= 1'b1;
+      if (state != ALU) fp_divsqrt_started <= 1'b0;
+      else if ((fp_div || fp_sqrt) && !unsupported_fp) fp_divsqrt_started <= 1'b1;
+      if (fp_binary && state == PC && alu_result_valid) begin
+        fp_operand_a <= fp_rdata;
+      end
+      if (state != LATCH_RF) fp_third_phase <= 1'b0;
+      else if (fp_fused_valid && latch_rf_wait && !fp_third_phase) fp_third_phase <= 1'b1;
+      if (fp_binary && state == LATCH_RF && latch_rf_wait && !fp_third_phase) begin
+        fp_operand_b <= fp_rdata;
+      end
+      if (fp_fused_valid && state == LATCH_RF && latch_rf_wait && fp_third_phase)
+        fp_operand_c <= fp_rdata;
       if (state == LATCH_RF) begin
         latched_rf_rdata <= rf_rdata;
       end
@@ -280,10 +362,11 @@ module antrv_cpu #(
   );
 
   // ---------------------------- Register file ---------------------------- //
-  assign rf_we = unsupported_m ? 1'b0 :
+  assign rf_we = (unsupported_m || unsupported_fp) ? 1'b0 :
                  opcode == LOAD ? dmem_rdata_valid :
-                 opcode == OP_FP ? fmv_x_w && !unsupported_fp &&
-                                   alu_result_valid && state == ALU :
+                 (fp_load || fp_store || fp_fused) ? 1'b0 :
+                 opcode == OP_FP ? (fmv_x_w || fclass_s || fcompare_s || fcvt_to_int) &&
+                                   fp_complete && state == ALU :
                  opcode == SYSTEM && funct3 != 3'b000 ?
                  csr_supported && alu_result_valid && state == ALU :
                  opcode != BRANCH && opcode != STORE && opcode != MISC_MEM &&
@@ -303,7 +386,8 @@ module antrv_cpu #(
 
   always_comb begin
     rf_wdata = opcode == LOAD ? load_data : csr_instruction ? csr_read_data :
-               fmv_x_w ? fp_rdata[31:0] : alu_result;
+               fmv_x_w ? fp_rdata[31:0] : fclass_s ? {22'b0, fp_class_result} :
+               fcvt_to_int ? fp_convert_result : fcompare_s ? fp_result : alu_result;
     if (opcode == OP_IMM || (opcode == OP && funct7 != 7'b0000001)) begin
       case (funct3)
         3'b010: begin
@@ -331,26 +415,181 @@ module antrv_cpu #(
   assign unsupported_m = opcode == OP && funct7 == 7'b0000001 && !ENA_M;
   assign fmv_w_x = opcode == OP_FP && funct7 == 7'b1111000 && rs2 == 5'b0 && funct3 == 3'b000;
   assign fmv_x_w = opcode == OP_FP && funct7 == 7'b1110000 && rs2 == 5'b0 && funct3 == 3'b000;
-  assign unsupported_fp = opcode == OP_FP &&
-                          (!ENA_F || csr_mstatus_fs == 2'b00 || !(fmv_w_x || fmv_x_w));
-  assign fp_we = fmv_w_x && !unsupported_fp && state == ALU && alu_result_valid;
+  assign fclass_s = opcode == OP_FP && funct7 == 7'b1110000 && rs2 == 5'b0 && funct3 == 3'b001;
+  assign fsgnj_s = opcode == OP_FP && funct7 == 7'b0010000 && funct3 <= 3'b010;
+  assign fminmax_s = opcode == OP_FP && funct7 == 7'b0010100 && funct3 <= 3'b001;
+  assign fcompare_s = opcode == OP_FP && funct7 == 7'b1010000 && funct3 <= 3'b010;
+  assign fp_rounding = funct3 == 3'b111 ? csr_fcsr[7:5] : funct3;
+  assign fcvt_to_int = opcode == OP_FP && funct7 == 7'b1100000 &&
+                       rs2 <= 5'd1 && fp_rounding <= 3'b100 &&
+                       (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fcvt_to_float = opcode == OP_FP && funct7 == 7'b1101000 &&
+                         rs2 <= 5'd1 && fp_rounding <= 3'b100 &&
+                         (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_convert = fcvt_to_int || fcvt_to_float;
+  assign fp_add = opcode == OP_FP && (funct7 == 7'b0000000 || funct7 == 7'b0000100) &&
+                  fp_rounding <= 3'b100 && (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_mul = opcode == OP_FP && funct7 == 7'b0001000 &&
+                  fp_rounding <= 3'b100 && (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_fused_valid = fp_fused && imem_data_i[26:25] == 2'b00 &&
+                          fp_rounding <= 3'b100 && (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_mul_operation = fp_mul || fp_fused_valid;
+  assign fp_div = opcode == OP_FP && funct7 == 7'b0001100 &&
+                  fp_rounding <= 3'b100 && (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_sqrt = opcode == OP_FP && funct7 == 7'b0101100 && rs2 == 0 &&
+                   fp_rounding <= 3'b100 && (funct3 <= 3'b100 || funct3 == 3'b111);
+  assign fp_complete = fp_convert ? fp_convert_done : fp_add ? fp_add_done :
+                       fp_mul_operation ? fp_mul_done : (fp_div || fp_sqrt) ? fp_divsqrt_done :
+                       alu_result_valid;
+  assign fp_exception_flags = fp_convert ? fp_convert_flags : fp_add ? fp_add_flags :
+                              fp_mul_operation ? fp_mul_flags :
+                              (fp_div || fp_sqrt) ? fp_divsqrt_flags :
+                              fp_flags;
+  assign fp_binary = fsgnj_s || fminmax_s || fcompare_s || fp_add || fp_mul_operation || fp_div;
+  assign fp_fused = opcode == MADD || opcode == MSUB || opcode == NMSUB || opcode == NMADD;
+  assign fp_load = opcode == LOAD_FP;
+  assign fp_store = opcode == STORE_FP;
+  assign unsupported_fp = (fp_fused && (!ENA_F || csr_mstatus_fs == 2'b00 || !fp_fused_valid)) ||
+                          ((opcode == OP_FP || fp_load || fp_store) &&
+                           (!ENA_F || csr_mstatus_fs == 2'b00 ||
+                            (opcode == OP_FP &&
+                             !(fmv_w_x || fmv_x_w || fclass_s || fp_binary || fp_convert ||
+                               fp_sqrt)) ||
+                            ((fp_load || fp_store) && funct3 != 3'b010)));
+  assign fp_we = !unsupported_fp && state == ALU &&
+                 (((fmv_w_x || fsgnj_s || fminmax_s || fcvt_to_float || fp_add || fp_mul_operation ||
+                    fp_div || fp_sqrt) && fp_complete) ||
+                  (fp_load && dmem_rdata_valid));
+  assign fp_flags_we = !unsupported_fp && state == ALU && fp_complete &&
+                       (fminmax_s || fcompare_s || fp_convert || fp_add || fp_mul_operation ||
+                        fp_div || fp_sqrt);
+
+  // A non-NaN-boxed single-precision operand is treated as a canonical quiet NaN.
+  assign fp_class_value = &fp_rdata[63:32] ? fp_rdata[31:0] : 32'h7fc0_0000;
+  // Bits 0-9: -inf, -normal, -subnormal, -zero, +zero, +subnormal, +normal, +inf, sNaN, qNaN.
+  always_comb begin
+    fp_class_result = 10'b0;
+    if (&fp_class_value[30:23]) begin
+      if (|fp_class_value[22:0]) begin
+        fp_class_result[fp_class_value[22] ? 9 : 8] = 1'b1;
+      end else begin
+        fp_class_result[fp_class_value[31] ? 0 : 7] = 1'b1;
+      end
+    end else if (~|fp_class_value[30:23]) begin
+      if (|fp_class_value[22:0]) begin
+        fp_class_result[fp_class_value[31] ? 2 : 5] = 1'b1;
+      end else begin
+        fp_class_result[fp_class_value[31] ? 3 : 4] = 1'b1;
+      end
+    end else begin
+      fp_class_result[fp_class_value[31] ? 1 : 6] = 1'b1;
+    end
+  end
 
   if (ENA_F && ENA_ZICSR) begin : gen_fp_regs
+    antrv_fp_divsqrt inst_fp_divsqrt (
+        .clk_i     (clk_i),
+        .rst_n_i   (rst_n_i),
+        .start_i   (state == ALU && (fp_div || fp_sqrt) && !unsupported_fp && !fp_divsqrt_started),
+        .sqrt_i    (fp_sqrt),
+        .rounding_i(fp_rounding),
+        .ina_i     (fp_sqrt ? fp_rdata : fp_operand_a),
+        .inb_i     (fp_operand_b),
+        .done_o    (fp_divsqrt_done),
+        .result_o  (fp_divsqrt_result),
+        .flags_o   (fp_divsqrt_flags)
+    );
+
+    antrv_fp_mul inst_fp_mul (
+        .clk_i           (clk_i),
+        .rst_n_i         (rst_n_i),
+        .start_i         (state == ALU && fp_mul_operation && !unsupported_fp && !fp_mul_started),
+        .fused_i         (fp_fused_valid),
+        .negate_product_i(opcode[1]),
+        .negate_addend_i (opcode[0]),
+        .rounding_i      (fp_rounding),
+        .ina_i           (fp_operand_a),
+        .inb_i           (fp_operand_b),
+        .inc_i           (fp_operand_c),
+        .done_o          (fp_mul_done),
+        .result_o        (fp_mul_result),
+        .flags_o         (fp_mul_flags)
+    );
+
+    antrv_fp_add inst_fp_add (
+        .clk_i     (clk_i),
+        .rst_n_i   (rst_n_i),
+        .start_i   (state == ALU && fp_add && !unsupported_fp && !fp_add_started),
+        .subtract_i(funct7[2]),
+        .rounding_i(fp_rounding),
+        .ina_i     (fp_operand_a),
+        .inb_i     (fp_operand_b),
+        .done_o    (fp_add_done),
+        .result_o  (fp_add_result),
+        .flags_o   (fp_add_flags)
+    );
+
+    antrv_fp_convert inst_fp_convert (
+        .clk_i     (clk_i),
+        .rst_n_i   (rst_n_i),
+        .start_i   (state == ALU && fp_convert && !unsupported_fp && !fp_convert_started),
+        .to_float_i(fcvt_to_float),
+        .unsigned_i(rs2[0]),
+        .rounding_i(fp_rounding),
+        .integer_i (rs1 == 5'b0 ? 32'b0 : rf_rdata[31:0]),
+        .float_i   (fp_rdata),
+        .done_o    (fp_convert_done),
+        .result_o  (fp_convert_result),
+        .flags_o   (fp_convert_flags)
+    );
+
+    antrv_fpu inst_fpu (
+        .ina_i   (fp_operand_a),
+        .inb_i   (fp_operand_b),
+        .funct7_i(funct7),
+        .funct3_i(funct3),
+        .result_o(fp_result),
+        .flags_o (fp_flags)
+    );
+
     antrv_regfile #(
         .ADDR_WIDTH(5),
         .DATA_WIDTH(64),
         .ZERO_REG  (1'b0)
     ) inst_fp_regfile (
-        .wclk_i (clk_i),
-        .rclk_i (clk_i),
-        .we_i   (fp_we),
+        .wclk_i(clk_i),
+        .rclk_i(clk_i),
+        .we_i(fp_we),
         .waddr_i(rd),
-        .wdata_i({32'hffff_ffff, rs1 == 5'b0 ? 32'b0 : rf_rdata[31:0]}),
-        .raddr_i(rs1),
+        .wdata_i({
+          32'hffff_ffff,
+          fp_load ? dmem_rdata_i : fp_add ? fp_add_result :
+                                fp_mul_operation ? fp_mul_result :
+                                (fp_div || fp_sqrt) ? fp_divsqrt_result :
+                                fcvt_to_float ? fp_convert_result :
+                                fp_binary ? fp_result :
+                                rs1 == 5'b0 ? 32'b0 : rf_rdata[31:0]
+        }),
+        .raddr_i(fp_fused_valid && state == LATCH_RF && fp_third_phase ? imem_data_i[31:27] :
+                 fp_store || (fp_binary && state == LATCH_RF) ? rs2 : rs1),
         .rdata_o(fp_rdata)
     );
   end else begin : gen_no_fp_regs
     assign fp_rdata = 64'b0;
+    assign fp_result = 32'b0;
+    assign fp_flags = 5'b0;
+    assign fp_convert_done = 1'b0;
+    assign fp_convert_result = 32'b0;
+    assign fp_convert_flags = 5'b0;
+    assign fp_add_done = 1'b0;
+    assign fp_add_result = 32'b0;
+    assign fp_add_flags = 5'b0;
+    assign fp_mul_done = 1'b0;
+    assign fp_mul_result = 32'b0;
+    assign fp_mul_flags = 5'b0;
+    assign fp_divsqrt_done = 1'b0;
+    assign fp_divsqrt_result = 32'b0;
+    assign fp_divsqrt_flags = 5'b0;
   end
 
   if (ENA_ZICSR) begin : gen_zicsr
@@ -397,8 +636,9 @@ module antrv_cpu #(
         csr_mepc       <= 32'b0;
         csr_mstatus_fs <= 2'b00;
         csr_fcsr       <= 8'b0;
-      end else if (fp_we) begin
-        csr_mstatus_fs <= 2'b11;
+      end else if (fp_we || fp_flags_we) begin
+        if (fp_we || (|(fp_exception_flags & ~csr_fcsr[4:0]))) csr_mstatus_fs <= 2'b11;
+        if (fp_flags_we) csr_fcsr[4:0] <= csr_fcsr[4:0] | fp_exception_flags;
       end else if (csr_we) begin
         case (csr_addr)
           CsrFflags: begin
@@ -449,7 +689,8 @@ module antrv_cpu #(
       alu_operation = antrv_pkg::ALU_ADD;
     end else begin
       case (opcode)
-        LOAD, AUIPC, STORE, LUI, JALR, JAL, SYSTEM: alu_operation = antrv_pkg::ALU_ADD;
+        LOAD, LOAD_FP, AUIPC, STORE, STORE_FP, LUI, JALR, JAL, SYSTEM:
+        alu_operation = antrv_pkg::ALU_ADD;
         OP_IMM: begin
           case (funct3)
             3'b000: alu_operation = antrv_pkg::ALU_ADD;  // ADDI
@@ -531,7 +772,7 @@ module antrv_cpu #(
         // PC: Calculate PC + 4 (or the relevant jump address).
         PC: begin
           if (alu_result_valid) begin
-            state <= (opcode == OP || opcode == STORE) ? LATCH_RF :
+            state <= (opcode == OP || opcode == STORE || fp_binary) ? LATCH_RF :
                                     (opcode == BRANCH) ? INSTR : ALU;
             rf_sel_rs2 <= (opcode == OP || opcode == STORE);
             alu_input_ready <= 1'b0;
@@ -546,6 +787,9 @@ module antrv_cpu #(
         LATCH_RF: begin
           if (!latch_rf_wait) begin
             latch_rf_wait <= 1'b1;
+            state         <= LATCH_RF;
+          end else if (fp_fused_valid && !fp_third_phase) begin
+            latch_rf_wait <= 1'b0;
             state         <= LATCH_RF;
           end else begin
             latch_rf_wait <= 1'b0;
@@ -574,9 +818,9 @@ module antrv_cpu #(
           if (dmem_req_o && dmem_ready_i) begin
             dmem_rdata_valid <= 1'b1;
             alu_input_ready  <= 1'b0;
-          end else if (alu_result_valid && !(csr_instruction && !csr_supported) &&
+          end else if (fp_complete && !(csr_instruction && !csr_supported) &&
                        !unsupported_m && !unsupported_fp) begin
-            dmem_rdata_valid <= opcode != LOAD && opcode != STORE;
+            dmem_rdata_valid <= !memory_load && !memory_store;
             // Prevent zero-distance shifts from completing again after reset.
             alu_input_ready  <= 1'b0;
           end

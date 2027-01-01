@@ -116,11 +116,20 @@ class AntrvMonitor(avl.Monitor):
         address = (instruction >> 20) & 0xFFF
         names = {0x001: "fflags", 0x002: "frm", 0x003: "fcsr", 0x300: "mstatus", 0x341: "mepc"}
         while self.cfg.interface.get_curr_state() != "INSTR":
-            if int(self.cfg.interface.fp_we.value):
+            fp_write = int(self.cfg.interface.fp_we.value)
+            flags_write = int(self.cfg.interface.fp_flags_we.value)
+            if fp_write or flags_write:
+                flags = int(self.cfg.interface.fp_exception_flags.value) if flags_write else 0
+                new_flags = flags & ~int(self.cfg.interface.csr_fcsr.value)
                 await RisingEdge(self.cfg.interface.clk)
                 await ReadOnly()
-                fs = int(self.cfg.interface.csr_mstatus_fs.value)
-                writes.append({"name": "mstatus", "address": 0x300, "value": (fs == 3) << 31 | fs << 13})
+                if fp_write or new_flags:
+                    fs = int(self.cfg.interface.csr_mstatus_fs.value)
+                    writes.append({"name": "mstatus", "address": 0x300, "value": (fs == 3) << 31 | fs << 13})
+                if flags_write:
+                    writes.append(
+                        {"name": "fflags", "address": 0x001, "value": int(self.cfg.interface.csr_fcsr.value) & 0x1F}
+                    )
                 continue
             if int(self.cfg.interface.csr_we.value):
                 value = int(self.cfg.interface.csr_write_data.value)
