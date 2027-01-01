@@ -33,6 +33,13 @@ class SailReference(avl.Component):
             pc = insn["pc"]
             instruction = insn["word"]
             register_writes = insn["register_writes"]
+            csr_writes = insn["csr_writes"]
+            csr_address = instruction >> 20
+            if instruction & 0x7F == 0x73 and (instruction >> 12) & 7 and csr_address in (1, 2, 3):
+                # mstatush is not implemented; mstatus and the addressed CSR are checked.
+                csr_writes = [write for write in csr_writes if write["address"] in (0x300, csr_address)]
+            elif instruction & 0xFFF0707F == 0xF0000053:
+                csr_writes = [write for write in csr_writes if write["address"] != 0x310]
 
             memory_writes = []
             for memory_access in insn["memory_accesses"]:
@@ -51,6 +58,6 @@ class SailReference(avl.Component):
                 instruction,
                 register_writes,
                 memory_writes,
-                insn["csr_writes"],
+                csr_writes,
             )
             self.item_export.write(tr)

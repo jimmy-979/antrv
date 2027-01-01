@@ -32,9 +32,12 @@ class AntrvInterface(avl.Object):
         self.rf_we = self.hdl.inst_antrv.inst_cpu.inst_regfile.we_i
         self.rf_waddr = self.hdl.inst_antrv.inst_cpu.inst_regfile.waddr_i
         self.regs = self.hdl.inst_antrv.inst_cpu.inst_regfile.mem
+        self.fp_we = self.hdl.inst_antrv.inst_cpu.fp_we
+        self.fp_waddr = self.hdl.inst_antrv.inst_cpu.rd
 
         self.csr_we = self.hdl.inst_antrv.inst_cpu.csr_we
         self.csr_write_data = self.hdl.inst_antrv.inst_cpu.csr_write_data
+        self.csr_mstatus_fs = self.hdl.inst_antrv.inst_cpu.csr_mstatus_fs
 
         self.state = self.hdl.inst_antrv.inst_cpu.state
 
@@ -44,6 +47,10 @@ class AntrvInterface(avl.Object):
 
         self.uart_rx = self.hdl.uart_rx
         self.uart_tx = self.hdl.uart_tx
+
+    @property
+    def fp_regs(self):
+        return self.hdl.inst_antrv.inst_cpu.gen_fp_regs.inst_fp_regfile.mem
 
     def get_curr_state(self) -> str:
         return State(self.state.value).name

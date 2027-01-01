@@ -1,6 +1,6 @@
 import avl
 import cocotb
-from cocotb.triggers import FallingEdge, RisingEdge
+from cocotb.triggers import FallingEdge, ReadOnly, RisingEdge
 from colorama import Fore, Style
 from tb.components.InstructionTransaction import InstructionTransaction
 from tb.utils.RiscVDisassembler import RiscVDisassembler
@@ -102,14 +102,40 @@ class AntrvMonitor(avl.Monitor):
             else:
                 await RisingEdge(self.cfg.interface.clk)
 
-    async def monitor_csr_writes(self, writes: list[dict]) -> None:
+    async def monitor_fp_register_writes(self, writes: list[dict]) -> None:
         while self.cfg.interface.get_curr_state() != "INSTR":
+            if int(self.cfg.interface.fp_we.value):
+                addr = int(self.cfg.interface.fp_waddr.value)
+                await RisingEdge(self.cfg.interface.clk)
+                await ReadOnly()
+                writes.append({"register": f"f{addr}", "value": int(self.cfg.interface.fp_regs[addr].value)})
+            else:
+                await RisingEdge(self.cfg.interface.clk)
+
+    async def monitor_csr_writes(self, writes: list[dict], instruction: int) -> None:
+        address = (instruction >> 20) & 0xFFF
+        names = {0x001: "fflags", 0x002: "frm", 0x003: "fcsr", 0x300: "mstatus", 0x341: "mepc"}
+        while self.cfg.interface.get_curr_state() != "INSTR":
+            if int(self.cfg.interface.fp_we.value):
+                await RisingEdge(self.cfg.interface.clk)
+                await ReadOnly()
+                fs = int(self.cfg.interface.csr_mstatus_fs.value)
+                writes.append({"name": "mstatus", "address": 0x300, "value": (fs == 3) << 31 | fs << 13})
+                continue
             if int(self.cfg.interface.csr_we.value):
+                value = int(self.cfg.interface.csr_write_data.value)
+                if address in (0x001, 0x002, 0x003):
+                    await RisingEdge(self.cfg.interface.clk)
+                    await ReadOnly()
+                    fs = int(self.cfg.interface.csr_mstatus_fs.value)
+                    writes.append({"name": "mstatus", "address": 0x300, "value": (fs == 3) << 31 | fs << 13})
+                    writes.append({"name": names[address], "address": address, "value": value})
+                    continue
                 writes.append(
                     {
-                        "name": "mepc",
-                        "address": 0x341,
-                        "value": int(self.cfg.interface.csr_write_data.value),
+                        "name": names[address],
+                        "address": address,
+                        "value": value,
                     }
                 )
             await RisingEdge(self.cfg.interface.clk)
@@ -127,10 +153,12 @@ class AntrvMonitor(avl.Monitor):
 
         # Monitor writes concurrently.
         reg_task = cocotb.start_soon(self.monitor_register_writes(register_writes))
+        fp_reg_task = cocotb.start_soon(self.monitor_fp_register_writes(register_writes))
         mem_task = cocotb.start_soon(self.monitor_memory_writes(memory_writes))
-        csr_task = cocotb.start_soon(self.monitor_csr_writes(csr_writes))
+        csr_task = cocotb.start_soon(self.monitor_csr_writes(csr_writes, instruction))
 
         await reg_task
+        await fp_reg_task
         await mem_task
         await csr_task
 

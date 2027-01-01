@@ -2,7 +2,8 @@ module antrv_cpu #(
     parameter int IMEM_ADDR_WIDTH = 9,
     parameter int XLEN            = 32,
     parameter bit ENA_ZICSR       = 1'b1,
-    parameter bit ENA_M           = 1'b1
+    parameter bit ENA_M           = 1'b1,
+    parameter bit ENA_F           = 1'b1
 ) (
     input  logic                       clk_i,
     input  logic                       rst_n_i,
@@ -16,6 +17,12 @@ module antrv_cpu #(
     output logic                       dmem_req_o,
     input  logic                       dmem_ready_i
 );
+
+  localparam logic [11:0] CsrFflags  = 12'h001;
+  localparam logic [11:0] CsrFrm     = 12'h002;
+  localparam logic [11:0] CsrFcsr    = 12'h003;
+  localparam logic [11:0] CsrMstatus = 12'h300;
+  localparam logic [11:0] CsrMepc    = 12'h341;
 
   logic [XLEN-1:0] pc;
   logic [XLEN-1:0] next_pc;
@@ -33,6 +40,7 @@ module antrv_cpu #(
     STORE    = 5'b01000,
     OP       = 5'b01100,
     LUI      = 5'b01101,
+    OP_FP    = 5'b10100,
     BRANCH   = 5'b11000,
     JALR     = 5'b11001,
     JAL      = 5'b11011,
@@ -64,6 +72,10 @@ module antrv_cpu #(
   logic    [     7:0] load_byte;
   logic               load_sign;
   logic    [    31:0] load_data;
+  logic    [    63:0] fp_rdata;
+  logic               fp_we;
+  logic               fmv_w_x;
+  logic               fmv_x_w;
   // Control
   typedef enum logic [1:0] {
     INSTR,
@@ -83,13 +95,18 @@ module antrv_cpu #(
   logic                      rf_we;
   logic                      memory_pending;
   logic               [31:0] memory_addr;
+  logic               [11:0] csr_addr;
   logic               [31:0] csr_mepc;
+  logic               [ 1:0] csr_mstatus_fs;
+  logic               [ 7:0] csr_fcsr;
+  logic               [31:0] csr_read_data;
   logic               [31:0] csr_operand;
   logic               [31:0] csr_write_data;
   logic                      csr_instruction;
   logic                      csr_supported;
   logic                      csr_we;
   logic                      unsupported_m;
+  logic                      unsupported_fp;
 
   // ---------------------------- PC generation ---------------------------- //
   always_ff @(posedge clk_i or negedge rst_n_i) begin
@@ -265,6 +282,8 @@ module antrv_cpu #(
   // ---------------------------- Register file ---------------------------- //
   assign rf_we = unsupported_m ? 1'b0 :
                  opcode == LOAD ? dmem_rdata_valid :
+                 opcode == OP_FP ? fmv_x_w && !unsupported_fp &&
+                                   alu_result_valid && state == ALU :
                  opcode == SYSTEM && funct3 != 3'b000 ?
                  csr_supported && alu_result_valid && state == ALU :
                  opcode != BRANCH && opcode != STORE && opcode != MISC_MEM &&
@@ -283,7 +302,8 @@ module antrv_cpu #(
   end
 
   always_comb begin
-    rf_wdata = opcode == LOAD ? load_data : csr_instruction ? csr_mepc : alu_result;
+    rf_wdata = opcode == LOAD ? load_data : csr_instruction ? csr_read_data :
+               fmv_x_w ? fp_rdata[31:0] : alu_result;
     if (opcode == OP_IMM || (opcode == OP && funct7 != 7'b0000001)) begin
       case (funct3)
         3'b010: begin
@@ -299,11 +319,39 @@ module antrv_cpu #(
     end
   end
 
-  // Only mepc is implemented; trap handling and other CSRs are not yet present.
+  // mstatus implements only FS and SD; trap handling is not yet implemented.
   assign csr_instruction = opcode == SYSTEM && funct3 != 3'b000;
+  assign csr_addr = imem_data_i[31:20];
   assign csr_supported = ENA_ZICSR && csr_instruction &&
-                         imem_data_i[31:20] == 12'h341 && funct3[1:0] != 2'b00;
+                         funct3[1:0] != 2'b00 &&
+                         (csr_addr == CsrMepc || csr_addr == CsrMstatus ||
+                          (ENA_F && csr_mstatus_fs != 2'b00 &&
+                           (csr_addr == CsrFflags || csr_addr == CsrFrm ||
+                            csr_addr == CsrFcsr)));
   assign unsupported_m = opcode == OP && funct7 == 7'b0000001 && !ENA_M;
+  assign fmv_w_x = opcode == OP_FP && funct7 == 7'b1111000 && rs2 == 5'b0 && funct3 == 3'b000;
+  assign fmv_x_w = opcode == OP_FP && funct7 == 7'b1110000 && rs2 == 5'b0 && funct3 == 3'b000;
+  assign unsupported_fp = opcode == OP_FP &&
+                          (!ENA_F || csr_mstatus_fs == 2'b00 || !(fmv_w_x || fmv_x_w));
+  assign fp_we = fmv_w_x && !unsupported_fp && state == ALU && alu_result_valid;
+
+  if (ENA_F && ENA_ZICSR) begin : gen_fp_regs
+    antrv_regfile #(
+        .ADDR_WIDTH(5),
+        .DATA_WIDTH(64),
+        .ZERO_REG  (1'b0)
+    ) inst_fp_regfile (
+        .wclk_i (clk_i),
+        .rclk_i (clk_i),
+        .we_i   (fp_we),
+        .waddr_i(rd),
+        .wdata_i({32'hffff_ffff, rs1 == 5'b0 ? 32'b0 : rf_rdata[31:0]}),
+        .raddr_i(rs1),
+        .rdata_o(fp_rdata)
+    );
+  end else begin : gen_no_fp_regs
+    assign fp_rdata = 64'b0;
+  end
 
   if (ENA_ZICSR) begin : gen_zicsr
     assign csr_operand = funct3[2] ? {27'b0, rs1} : rf_rdata;
@@ -311,20 +359,70 @@ module antrv_cpu #(
                     (funct3[1:0] == 2'b01 || rs1 != 5'b0);
 
     always_comb begin
+      case (csr_addr)
+        CsrFflags:  csr_read_data = {27'b0, csr_fcsr[4:0]};
+        CsrFrm:     csr_read_data = {29'b0, csr_fcsr[7:5]};
+        CsrFcsr:    csr_read_data = {24'b0, csr_fcsr};
+        CsrMstatus: csr_read_data = {csr_mstatus_fs == 2'b11, 16'b0, csr_mstatus_fs, 13'b0};
+        CsrMepc:    csr_read_data = csr_mepc;
+        default:    csr_read_data = 32'b0;
+      endcase
+    end
+
+    always_comb begin
       case (funct3[1:0])
         2'b01:   csr_write_data = csr_operand;
-        2'b10:   csr_write_data = csr_mepc | csr_operand;
-        2'b11:   csr_write_data = csr_mepc & ~csr_operand;
-        default: csr_write_data = csr_mepc;
+        2'b10:   csr_write_data = csr_read_data | csr_operand;
+        2'b11:   csr_write_data = csr_read_data & ~csr_operand;
+        default: csr_write_data = csr_read_data;
       endcase
-      csr_write_data[1:0] = 2'b00;
+      case (csr_addr)
+        CsrFflags: csr_write_data = {27'b0, csr_write_data[4:0]};
+        CsrFrm: csr_write_data = {29'b0, csr_write_data[2:0]};
+        CsrFcsr: csr_write_data = {24'b0, csr_write_data[7:0]};
+        CsrMstatus:
+        csr_write_data = {
+          ENA_F && csr_write_data[14:13] == 2'b11,
+          16'b0,
+          ENA_F ? csr_write_data[14:13] : 2'b00,
+          13'b0
+        };
+        CsrMepc: csr_write_data[1:0] = 2'b00;
+        default: ;
+      endcase
     end
 
     always_ff @(posedge clk_i or negedge rst_n_i) begin
-      if (!rst_n_i) csr_mepc <= 32'b0;
-      else if (csr_we) csr_mepc <= csr_write_data;
+      if (!rst_n_i) begin
+        csr_mepc       <= 32'b0;
+        csr_mstatus_fs <= 2'b00;
+        csr_fcsr       <= 8'b0;
+      end else if (fp_we) begin
+        csr_mstatus_fs <= 2'b11;
+      end else if (csr_we) begin
+        case (csr_addr)
+          CsrFflags: begin
+            csr_fcsr[4:0]  <= csr_write_data[4:0];
+            csr_mstatus_fs <= 2'b11;
+          end
+          CsrFrm: begin
+            csr_fcsr[7:5]  <= csr_write_data[2:0];
+            csr_mstatus_fs <= 2'b11;
+          end
+          CsrFcsr: begin
+            csr_fcsr       <= csr_write_data[7:0];
+            csr_mstatus_fs <= 2'b11;
+          end
+          CsrMstatus: csr_mstatus_fs <= csr_write_data[14:13];
+          CsrMepc:    csr_mepc <= csr_write_data;
+          default: ;
+        endcase
+      end
     end
   end else begin : gen_no_zicsr
+    assign csr_mstatus_fs = 2'b00;
+    assign csr_fcsr = 8'b0;
+    assign csr_read_data = 32'b0;
     assign csr_operand = 32'b0;
     assign csr_we = 1'b0;
     assign csr_write_data = 32'b0;
@@ -333,7 +431,8 @@ module antrv_cpu #(
 
   antrv_regfile #(
       .ADDR_WIDTH(5),
-      .DATA_WIDTH(XLEN)
+      .DATA_WIDTH(XLEN),
+      .ZERO_REG  (1'b1)
   ) inst_regfile (
       .wclk_i (clk_i),
       .rclk_i (clk_i),
@@ -456,7 +555,7 @@ module antrv_cpu #(
 
         // ALU: Execute the instruction and complete memory operations.
         ALU: begin
-          if ((csr_instruction && !csr_supported) || unsupported_m) begin
+          if ((csr_instruction && !csr_supported) || unsupported_m || unsupported_fp) begin
             state           <= ALU;
             alu_input_ready <= 1'b0;
           end else if (dmem_rdata_valid) begin
@@ -475,7 +574,8 @@ module antrv_cpu #(
           if (dmem_req_o && dmem_ready_i) begin
             dmem_rdata_valid <= 1'b1;
             alu_input_ready  <= 1'b0;
-          end else if (alu_result_valid && !(csr_instruction && !csr_supported) && !unsupported_m) begin
+          end else if (alu_result_valid && !(csr_instruction && !csr_supported) &&
+                       !unsupported_m && !unsupported_fp) begin
             dmem_rdata_valid <= opcode != LOAD && opcode != STORE;
             // Prevent zero-distance shifts from completing again after reset.
             alu_input_ready  <= 1'b0;

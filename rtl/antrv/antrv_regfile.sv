@@ -1,6 +1,8 @@
 module antrv_regfile #(
     parameter int ADDR_WIDTH = 5,
-    parameter int DATA_WIDTH = 32
+    parameter int DATA_WIDTH = 32,
+    // Suppress writes to address zero; reads are not forced to zero.
+    parameter bit ZERO_REG   = 1'b1
 ) (
     input  logic                  wclk_i,
     input  logic                  rclk_i,
@@ -14,7 +16,7 @@ module antrv_regfile #(
   logic [DATA_WIDTH-1:0] mem[1<<ADDR_WIDTH];
 
   always_ff @(posedge wclk_i) begin
-    if (we_i && waddr_i != 0) begin
+    if (we_i && (!ZERO_REG || waddr_i != 0)) begin
       mem[waddr_i] <= wdata_i;
     end
   end

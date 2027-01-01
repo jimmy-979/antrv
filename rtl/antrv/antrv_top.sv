@@ -20,7 +20,8 @@ module antrv_top #(
     parameter string        RAM_INIT_FILE    = `ANTRV_RAM_INIT_FILE,
     // RISC-V configuration
     parameter bit           ENA_ZICSR        = 1'b1,
-    parameter bit           ENA_M            = 1'b1
+    parameter bit           ENA_M            = 1'b1,
+    parameter bit           ENA_F            = 1'b1
 ) (
     input  logic                  clk_i,
     input  logic                  rst_n_i,
@@ -107,7 +108,8 @@ module antrv_top #(
   antrv_cpu #(
       .IMEM_ADDR_WIDTH(ROM_ADDR_WIDTH),
       .ENA_ZICSR      (ENA_ZICSR),
-      .ENA_M          (ENA_M)
+      .ENA_M          (ENA_M),
+      .ENA_F          (ENA_F)
   ) inst_cpu (
       .clk_i  (clk_i),
       .rst_n_i(rst_n_i),

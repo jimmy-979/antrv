@@ -1,6 +1,6 @@
 from tb.utils.elf_utils import TestConfig
 
-act4_elfs_dir = "riscv-arch-test/work/antrv_rv32i_Zicsr/elfs/rv32i"
+act4_elfs_dir = "riscv-arch-test/work/antrv_rv32g/elfs/rv32i"
 firmware_elfs_dir = "../code/build"
 
 tests: dict[str, list[TestConfig]] = {

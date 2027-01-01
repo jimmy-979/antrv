@@ -15,7 +15,7 @@ INSN_RE = re.compile(
     rf"(?P<tail>.*)$"
 )
 
-REG_RE = re.compile(rf"^\s*(?P<register>x\d+)\s*<-\s*(?P<value>{HEX})\s*$")
+REG_RE = re.compile(rf"^\s*(?P<register>[xf]\d+)\s*<-\s*(?P<value>{HEX})\s*$")
 
 CSR_RE = re.compile(
     rf"^\s*CSR\s+(?P<name>\S+)\s+\((?P<address>{HEX})\)"
@@ -137,7 +137,7 @@ def parse_sail_trace(trace: str) -> dict:
             current_instruction = instruction
             continue
 
-        # Parse integer register writes.
+        # Parse integer and floating-point register writes.
         match = REG_RE.match(line)
         if match:
             event = {
